@@ -1,0 +1,24 @@
+<fmdb = 'http://www.jahia.org/jahia/fmdb/nt/1.0'>
+<fmdbmix = 'http://www.jahia.org/jahia/fmdb/mix/1.0'>
+<fmdbext = 'http://www.jahia.org/jahia/fmdbext/nt/1.0'>
+<fmdbcfmix = 'http://www.jahia.org/jahia/fmdbcf/mix/1.0'>
+
+// Formidable Confidential: a "Sensitive" switch on a field. The Formidable engine keeps the value of a field that
+// carries fmdbmix:sensitiveField out of the stored answer, the results, the exports, the e-mails, the response
+// enrichers (so jExperience) and the logs, and hands it only to an action that opts in from Java. The engine tests the
+// marker with isNodeType on the field, so a mixin that extends it counts: this one lets the author turn it on for one
+// field instead of a field type being sensitive for good.
+//
+// Nothing is stored in the mixin: it declares no property. The value is checked (required, format, options) and then
+// dropped: nobody can read it afterwards.
+//
+// Which field types: every one whose value is submitted and that can be dropped without harm.
+// - Left out, the file field (fmdb:inputFile): the engine hands the uploads of a sensitive field to no action, so the
+//   file would be received and thrown away.
+// - Left out, the hidden input (fmdb:inputHidden): set by a script or a profile prefill, not typed by the visitor.
+// - Left out, the consent (fmdbext:consent): its value is the proof the visitor agreed, which a form has to keep.
+// - Left out, the password (fmdbext:password): it is sensitive already.
+// A text, e-mail, phone or text area field with the switch on stops being a source of the conditional display rules
+// and of the jExperience mapping: the engine ignores both on a sensitive field.
+[fmdbcfmix:sensitive] > fmdbmix:sensitiveField mixin
+ extends = fmdb:inputText, fmdb:inputEmail, fmdb:textarea, fmdb:inputNumber, fmdb:inputRange, fmdb:inputDate, fmdb:inputDatetimeLocal, fmdb:inputColor, fmdb:select, fmdb:radio, fmdb:checkbox, fmdbext:phone, fmdbext:rating, fmdbext:scale, fmdbext:card, fmdbext:switch

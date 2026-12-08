@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <artifactId>formidable-extended-actions</artifactId>
+        <groupId>org.jahia.community.modules</groupId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>formidable-confidential</artifactId>
+    <name>Formidable Confidential</name>
+    <packaging>bundle</packaging>
+    <description>Formidable Confidential - a "Sensitive" switch on any Formidable field: the value is checked, then never stored, mailed, logged or sent to analytics, and only an action that opts in receives it</description>
+    <properties>
+        <!-- The mixin extends field types of the engine's companions: the CND registers only when both modules are there. -->
+        <jahia-depends>default,formidable-engine=0.6,formidable-elements=0.6,formidable-extended-inputs=0.6</jahia-depends>
+        <!-- The parent hands every module jahia-impl and the servlet API: this one has no Java to use them. -->
+        <mdep.analyze.skip>true</mdep.analyze.skip>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-engine</artifactId>
+        </dependency>
+    </dependencies>
+
+    <!-- No Java: a node type definition, its labels and one Content Editor layout. -->
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.felix</groupId>
+                <artifactId>maven-bundle-plugin</artifactId>
+                <extensions>true</extensions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

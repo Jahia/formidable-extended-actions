@@ -3,7 +3,7 @@
 ## 0.1.0 (unreleased)
 
 First release of `formidable-extended-actions`: the form actions that no longer live in the Formidable core repository
-(`Jahia/formidable`), gathered in one repository as six independent modules, one per action family. Node types, properties,
+(`Jahia/formidable`), gathered in one repository as independent modules, one per family. Node types, properties,
 PIDs, GraphQL fields, selector types and module ids are those of the separate modules.
 
 ### Compatibility
@@ -17,6 +17,22 @@ PIDs, GraphQL fields, selector types and module ids are those of the separate mo
 
 ### New features
 
+* **Drafts** - a new module (`formidable-drafts`, form mixin `fmdbdrmix:drafts`) lets a visitor leave a form and come
+  back: answers kept in the browser as they type, and a Save and continue later button that keeps a draft on the server
+  (one per signed-in user and form, restored automatically; for a guest a secret resume link with the token in the URL
+  fragment, which can be e-mailed under rate limits). Passwords, sensitive fields, files and hidden inputs are never
+  kept; drafts are deleted on submission and after `retentionDays` (default 30,
+  `org.jahia.modules.formidable.drafts.cfg`). See [docs/drafts.md](docs/drafts.md).
+* **Embed a form on another website** - a new module (`formidable-embed`) serves one form as a bare page for an iframe
+  at `<form path>.embed.html.ajax`, sends `Content-Security-Policy: frame-ancestors 'self' <allowed websites>` on those
+  responses only (also from Jahia's cache), and ships `embed.js` for the host page (the iframe takes the form's title,
+  its height follows the form, a `formidable:submitted` event fires on the iframe). The allowed websites are a setting
+  of the site (`fmdbemb:embedSettings`, `allowedHosts`, origins only, `http` for localhost only). Guest forms only:
+  browsers block third-party cookies. See [docs/embed.md](docs/embed.md).
+* **Sensitive switch** - a new module (`formidable-confidential`) adds a Sensitive switch (`fmdbcfmix:sensitive`) to a
+  field. The value is checked, then never stored, mailed, logged or sent to analytics or jExperience; only an action
+  that opts in (Create account, Sign in) receives it, and nobody can read it after the submission. File, hidden,
+  consent and password fields are not offered. See [docs/confidential.md](docs/confidential.md).
 * **Flight number check** - a new field action (`fmdbflt:flightCheckAction`, module `formidable-flight-check`) checks
   a flight number as the visitor leaves the field and at submission: against the site's own airline schedule
   (`ownFlights`, empty by default) or AeroDataBox through RapidAPI (the operator's key in

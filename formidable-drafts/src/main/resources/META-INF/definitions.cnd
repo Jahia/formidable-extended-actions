@@ -1,0 +1,42 @@
+<nt = 'http://www.jcp.org/jcr/nt/1.0'>
+<mix = 'http://www.jcp.org/jcr/mix/1.0'>
+<jnt = 'http://www.jahia.org/jahia/nt/1.0'>
+<jmix = 'http://www.jahia.org/jahia/mix/1.0'>
+<fmdbmix = 'http://www.jahia.org/jahia/fmdb/mix/1.0'>
+<fmdbdr = 'http://www.jahia.org/jahia/fmdbdr/nt/1.0'>
+<fmdbdrmix = 'http://www.jahia.org/jahia/fmdbdr/mix/1.0'>
+
+// Formidable Drafts: turns drafts on for a form. The mixin attaches with `extends` to fmdbmix:formRoot, the engine's
+// marker of a form root (fmdb:form takes it as a supertype), so it is offered on every form without this module
+// naming the type formidable-elements declares. The three options are read at render time and by the draft endpoint.
+// browserDrafts: the answers are kept in the visitor's browser as they type, and restored on the next visit.
+// serverDrafts: a "Save and continue later" button keeps the answers on the server (a signed-in visitor: one draft
+// per user and form, restored automatically; a guest: a draft behind a secret resume link).
+// guestDrafts: the server drafts are offered to guests too; off, only signed-in visitors get the button.
+[fmdbdrmix:drafts] mixin
+ extends = fmdbmix:formRoot
+ itemtype = content
+ - browserDrafts (boolean) = true autocreated indexed=no
+ - serverDrafts (boolean) = true autocreated indexed=no
+ - guestDrafts (boolean) = true autocreated indexed=no
+
+// Where the drafts of a site live: /sites/<site>/formidable-drafts, written straight to the live workspace by the
+// draft endpoint (visitor data, never published) and never listed by Results, exports or Analytics, which read only
+// formidable-results. ACL inheritance is broken at creation, so the site's reader role cannot read it: only the
+// system session of the endpoint (and root) can. Never edited by hand, hence hidden from the pickers.
+[fmdbdr:draftsFolder] > jnt:content, jmix:accessControlled, jmix:hiddenType
+ + * (fmdbdr:bucket) = fmdbdr:bucket
+
+// One folder per first two hex characters of a draft key, so no folder holds more than a few thousand drafts.
+[fmdbdr:bucket] > jnt:content, jmix:hiddenType
+ + * (fmdbdr:draft) = fmdbdr:draft
+
+// A draft. Its node name is the key: the SHA-256 (hex) of the guest's resume token, or of the signed-in user and the
+// form (the key is rotated on every guest save). The token itself is never stored. formId stays indexed: the cap on the
+// drafts of a form counts them with a query on it. kind is user or guest; values is the JSON object of the answers
+// (declared fields only, never a password or a file); savedAt dates the last save and drives the retention.
+[fmdbdr:draft] > jnt:content, jmix:hiddenType
+ - formId (string) mandatory
+ - kind (string) mandatory indexed=no < 'user', 'guest'
+ - values (string) indexed=no
+ - savedAt (date) mandatory

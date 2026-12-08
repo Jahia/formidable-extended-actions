@@ -1,0 +1,18 @@
+{
+	"nodeType": "fmdbcfmix:sensitive",
+	"priority": 2.0,
+	"sections": [
+		{
+			"name": "fieldSettings",
+			"labelKey": "fmdb.section.fieldSettings",
+			"rank": 1.05,
+			"fieldSets": [
+				{
+					"name": "fmdbcfmix:sensitive",
+					"rank": 7.0,
+					"alwaysPresent": true
+				}
+			]
+		}
+	]
+}

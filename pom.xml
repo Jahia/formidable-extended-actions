@@ -26,13 +26,16 @@
         </license>
     </licenses>
 
-    <!-- Eight independent bundles: no module depends on another one, and none imports a package of another. -->
+    <!-- Eleven independent bundles: no module depends on another one, and none imports a package of another. -->
     <modules>
         <module>formidable-accounts</module>
         <module>formidable-content</module>
         <module>formidable-redirect</module>
         <module>formidable-pdf</module>
         <module>formidable-flight-check</module>
+        <module>formidable-drafts</module>
+        <module>formidable-embed</module>
+        <module>formidable-confidential</module>
         <module>formidable-salesforce</module>
         <module>formidable-hubspot</module>
         <module>formidable-efficy</module>

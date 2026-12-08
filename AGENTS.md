@@ -1,9 +1,11 @@
 # AGENTS.md - formidable-extended-actions
 
-A monorepo of eight independent OSGi modules (group `org.jahia.community.modules`), one per family of custom
+A monorepo of eleven independent OSGi modules (group `org.jahia.community.modules`), one per family of custom
 [Formidable](https://github.com/Jahia/formidable) form actions: `formidable-accounts` (create account, sign in),
 `formidable-content` (create content), `formidable-redirect` (redirect), `formidable-pdf` (PDF copy),
-`formidable-flight-check` (a field action: flight number check and airport autofill), `formidable-salesforce`, `formidable-hubspot` and `formidable-efficy` (CRM
+`formidable-flight-check` (a field action: flight number check and airport autofill), `formidable-drafts` (browser and
+server drafts), `formidable-embed` (embed a form in an iframe on another website), `formidable-confidential` (a Sensitive
+switch on a field, no Java), `formidable-salesforce`, `formidable-hubspot` and `formidable-efficy` (CRM
 connectors). The families used to be modules of the core repository; they are shipped here outside the core release, and a
 Jahia installs only the ones it uses. What each one does: [README.md](README.md) and [docs/](docs/README.md).
 
@@ -79,3 +81,5 @@ and `javascript/apps/package.json` (content and the CRMs). The manifests say:
 | `formidable-accounts` | `default,formidable-engine=0.6` | 8.2.3.0 |
 | `formidable-content`, `formidable-redirect` | `default,formidable-engine=0.6` | 8.2.2.0 |
 | `formidable-salesforce`, `-hubspot`, `-efficy` | `default,formidable-engine,graphql-dxm-provider` | 8.2.2.0 |
+| `formidable-drafts`, `formidable-embed` | `default,formidable-engine=0.6` | 8.2.2.0 |
+| `formidable-confidential` | `default,formidable-engine=0.6,formidable-elements=0.6,formidable-extended-inputs=0.6` | 8.2.2.0 |

@@ -1,0 +1,118 @@
+/*
+ * formidable-offline: the status line, the list of answers waiting to be sent and the live region. Colours, radius, spacing
+ * and focus come from Formidable's own --fmdb-* variables (set them on .fmdb-form or :root to restyle); the fallbacks meet
+ * WCAG 2.1 AA (text #1f2937 on #f9fafb is 14:1, the focus outline #2563eb on white is 5.2:1). The buttons are Formidable's own
+ * (fmdb-btn fmdb-btn-secondary) and need nothing here.
+ */
+.fmdboff-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.fmdboff-panel {
+  box-sizing: border-box;
+  margin: 0 0 var(--fmdb-form-actions-mt, 1.5rem);
+  color: var(--fmdboff-color, #1f2937);
+  font-size: var(--fmdb-btn-font-size, 1rem);
+  line-height: var(--fmdb-btn-line-height, 1.5);
+}
+
+.fmdboff-panel:empty,
+.fmdboff-status:empty {
+  display: none;
+}
+
+.fmdboff-status,
+.fmdboff-queue {
+  box-sizing: border-box;
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  border: var(--fmdb-btn-border-width, 1px) solid var(--fmdb-btn-secondary-border, #d1d5db);
+  border-radius: var(--fmdb-btn-radius, 0.375rem);
+  background: var(--fmdboff-bg, #f9fafb);
+}
+
+.fmdboff-status[data-kind="offline"] {
+  border-left-width: 0.375rem;
+  border-left-color: var(--fmdboff-offline, #92400e);
+}
+
+.fmdboff-status[data-kind="ok"] {
+  border-left-width: 0.375rem;
+  border-left-color: var(--fmdboff-ok, #166534);
+}
+
+.fmdboff-status[data-kind="warn"] {
+  border-left-width: 0.375rem;
+  border-left-color: var(--fmdboff-warn, #92400e);
+}
+
+.fmdboff-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.125em;
+  font-weight: 600;
+}
+
+.fmdboff-title:focus-visible {
+  outline: var(--fmdb-btn-focus-outline-width, 2px) solid var(--fmdb-btn-focus-outline-color, #2563eb);
+  outline-offset: var(--fmdb-btn-focus-outline-offset, 2px);
+}
+
+.fmdboff-list {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.fmdboff-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--fmdb-btn-secondary-border, #d1d5db);
+}
+
+.fmdboff-item-text {
+  flex: 1 1 14rem;
+}
+
+.fmdboff-item-state {
+  flex: 1 1 14rem;
+  font-weight: 600;
+}
+
+.fmdboff-item-state[data-state="refused"],
+.fmdboff-item-state[data-state="signin"] {
+  color: var(--fmdboff-warn, #92400e);
+}
+
+.fmdboff-item-actions {
+  display: flex;
+  gap: var(--fmdb-form-actions-gap, 0.75rem);
+}
+
+.fmdboff-help {
+  margin: 0 0 0.75rem;
+}
+
+.fmdboff-item-state[data-state="partial"] {
+  color: var(--fmdboff-warn, #92400e);
+}
+
+/* Edit mode only: no colour of its own, so it follows the back office's text colour and theme. */
+.fmdboff-authoring-note {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid currentcolor;
+  border-left-width: 0.375rem;
+  color: inherit;
+  background: transparent;
+}

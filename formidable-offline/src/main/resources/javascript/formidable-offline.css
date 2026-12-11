@@ -25,7 +25,9 @@
 }
 
 .fmdboff-panel:empty,
-.fmdboff-status:empty {
+.fmdboff-status:empty,
+.fmdboff-queue:empty,
+.fmdboff-queue[hidden] {
   display: none;
 }
 

@@ -23,6 +23,19 @@ PIDs, GraphQL fields, selector types and module ids are those of the separate mo
   fragment, which can be e-mailed under rate limits). Passwords, sensitive fields, files and hidden inputs are never
   kept; drafts are deleted on submission and after `retentionDays` (default 30,
   `org.jahia.modules.formidable.drafts.cfg`). See [docs/drafts.md](docs/drafts.md).
+* **Offline forms** - a new module (`formidable-offline`, form mixin `fmdboffmix:offline`, **Available offline**) lets a
+  signed-in person open a long form once and fill it on a device with no network. Only for a form that requires sign-in
+  (`fmdbmix:authenticatedOnlyForm`) and has no CAPTCHA; the block is added on the live site only. A service worker (served by
+  the module, registered with the scope of the one page, and answering only that page) keeps the page; the answers and attached
+  files wait in the browser (IndexedDB), restored on an offline reload, with a visible list "N answers waiting to be sent".
+  Back online the person **loads** a waiting answer into the form (only when the server confirms they are the person who saved
+  it; a stepped form goes to its last step), checks it and **submits it as usual**, so every server check and action applies:
+  an ended session keeps the answer and asks to sign in, a refusal keeps it with the message, a failure that may have run
+  actions keeps it as "may have been partly sent" and asks a confirmation. Passwords, Sensitive fields and hidden inputs are never
+  kept. When the owner endpoint answers anything but its own 200, nothing of the device is restored or listed. The cache is per
+  signed-in person; another person signing in on the browser deletes the previous person's cached pages, and their answers too
+  when the form has "Delete waiting answers at sign-out" on (the default). Limits in age and size, and the sign-in and sign-out
+  paths, in `org.jahia.modules.formidable.offline.cfg`. See [docs/offline.md](docs/offline.md).
 * **Embed a form on another website** - a new module (`formidable-embed`) serves one form as a bare page for an iframe
   at `<form path>.embed.html.ajax`, sends `Content-Security-Policy: frame-ancestors 'self' <allowed websites>` on those
   responses only (also from Jahia's cache), and ships `embed.js` for the host page (the iframe takes the form's title,

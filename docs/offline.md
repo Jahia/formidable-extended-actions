@@ -23,6 +23,12 @@ answer typed online. The module never submits for the person. No change to the F
 | Form actions (e-mail, store, CRM, PDF...), engine checks, the permission to submit | not run | run when the person submits |
 | Passwords (any password input), fields marked **Sensitive**, hidden inputs | **never kept**: the person types them again when they submit | |
 
+A server that **stops answering** while the device still says it is online (a weak or captive network, a server that hangs)
+is handled as offline. The page opens from the kept copy after about 6 seconds; once one request of the page went that way,
+the worker answers the page's other kept files at once and gives up after 1.5 seconds on what it does not keep (such as the
+CSRF script), instead of letting it block the page. The page waits 5 seconds for the server to say who is signed in, then
+works offline (the status line says so, Submit queues the answer) and asks the server again every 15 seconds.
+
 ## Set-up
 
 1. Deploy `formidable-offline` and enable it on the site (**Modules** of the site). It needs `formidable-engine` 0.6.
@@ -189,8 +195,8 @@ proxy, let the container read `X-Forwarded-For` (Tomcat `RemoteIpValve`), or eve
   (refusals and the answer for a guest, a signed-in person, an unreadable form), the render block (live, edit mode, preview,
   module disabled, escaping) and the form-field walk (steps, fieldsets, the Sensitive switch).
 * **Scripts:** `node --test` runs, in the same build, the page script in jsdom with a fake IndexedDB and a fake worker (the
-  owner endpoint answering 429 or 404 or a page, a failed request, offline, queueing, loading, settling, sign-out, the XHR
-  wrapper and the events it holds back) and the worker in a fake scope (messages, tidy, the scope check, the network timeout).
+  owner endpoint answering 429 or 404 or a page, a failed request, a server that never answers, offline, queueing, loading, settling, sign-out, the XHR
+  wrapper and the events it holds back) and the worker in a fake scope (messages, tidy, the scope check, the network timeout, a network that went silent).
   They need Node 22 and Yarn 4 (`yarn install` in the build fetches jsdom and fake-indexeddb as dev dependencies).
 * **No Cypress spec** ships with the module: the repository's `tests/` folder is reference material that is not wired to a
   runner yet.
@@ -200,8 +206,10 @@ proxy, let the container read `X-Forwarded-For` (Tomcat `RemoteIpValve`), or eve
   Sensitive fields never kept, the offline submit, Load and the real submit on a flat and a stepped form (one request, mail
   with the attachment), a session that ended (401 keeps the answer), the owner mismatch, the owner endpoint answering 429
   (nothing restored), drafts, the sign-out purge, the guest and CAPTCHA forms refused, and the worker not answering another
-  page. **Real Safari (macOS, iOS) was not run**: it needs "Allow remote automation" in Safari's developer settings, or a device;
-  see the engine notes below for what is left to check there. A vanity URL was not run (it resolves only when the site owns
+  page. The three engines also ran a server that **hangs** (a proxy that accepts and never answers) and one that refuses:
+  the page opens from the device, the answers come back, Submit queues the answer, and **Load** returns when the server
+  answers again. **iOS Safari** ran the reload with the server paused, Submit and the return of the server in the iOS
+  Simulator (iOS 26), with an attached photo. Mac Safari and a physical iPhone were not run. A vanity URL was not run (it resolves only when the site owns
   its server name).
 
 ## Browser notes
@@ -215,6 +223,7 @@ What differs between engines, and what the module does about it:
 | WebKit and Safari | Playwright's own offline emulation fails every navigation, even one a service worker could answer, so the tests cut the network with a proxy | no change to the module |
 | WebKit and Safari | script-written storage (IndexedDB, Cache API, worker registrations) is deleted after seven days without a visit; the persistent-storage request is not honoured by every version | the working copy and queue are bounded by `retentionDays` anyway: an answer left waiting for longer than a week on Safari can disappear |
 | Firefox | `navigator.storage.persist()` can show a permission prompt to the person | the module asks once, best effort, and works without the permission |
+| every engine | a server that hangs fails no request: a synchronous head script the worker does not keep (`/modules/CsrfServlet`) blocks the page for good, and the network requests a kept copy replaced hold the browser's few connections to the server; Safari keeps the previous page on screen or shows a blank one, and in every engine the page's own request for the signed-in person never ends | once the network was silent, kept files answer at once, the replaced requests are aborted, what is not kept fails after 1.5 seconds, and the page's own request gives up after 5 seconds (see "What works offline") |
 | every engine | a service worker controls the page only after its first online visit | the status line reads "available offline" once the worker is registered; in the three engines tested the page was controlled after that visit |
 
 ## Troubleshooting
@@ -226,5 +235,6 @@ What differs between engines, and what the module does about it:
 | "Could not check who is signed in" | the server answered something else than its own answer (the budget `requestsPerMinute` used up, a proxy page): nothing of the device is shown until it answers |
 | The offline reload shows the browser's error page | the page was never opened online signed in, the cache is older than `retentionDays`, the address ends with a slash, or the site is on plain HTTP |
 | The worker is not registered | HTTPS is required, except on `localhost` |
+| "You are offline" while the device is online | the server did not answer within 5 seconds; the page asks again every 15 seconds and offers **Load** once it answers |
 | An answer says "Sign in as the person who saved it" | another person is signed in on this browser now; sign out and sign in as the person who saved it |
 | **Load** says the answer is open in another tab | close that tab, or use it |

@@ -11,7 +11,11 @@
  * later (a lazy chunk) is stored as it passes.
  *
  * What it serves: the network first, and the cache only when the network fails or the device says it is offline. A cached
- * entry older than the retention is never served. One owner per device at a time: when the owner changes, every other
+ * entry older than the retention is never served. A server that stops answering fails nothing: once the network has been
+ * silent for NETWORK_TIMEOUT on a request a kept copy then answered, the network counts as silent for SILENT_FOR (until a
+ * request gets an answer). While it is silent the page's kept scripts, styles and fonts answer at once, the request a kept
+ * copy replaced is aborted (it would hold one of the browser's few connections to the server), and what the worker does not
+ * keep (a script such as /modules/CsrfServlet) fails after BOUNDED_WAIT instead of blocking the page for good. One owner per device at a time: when the owner changes, every other
  * owner's cache is deleted. "purge" deletes the owner's cache and forgets the owner.
  *
  * It never handles a request that is not a GET, never answers for another origin, and holds no secret: the owner is a
@@ -34,6 +38,8 @@
   var OWNER = /^[a-f0-9]{64}$/;
   var DAY = 86400000;
   var NETWORK_TIMEOUT = 6000;
+  var SILENT_FOR = 60000;
+  var BOUNDED_WAIT = 1500;
   var BATCH = 6;
   var RUNTIME_DESTINATIONS = {script: 1, style: 1, font: 1};
   // beginning of the path, after the context path: back office and its frames, every API, the submit endpoint
@@ -318,17 +324,66 @@
     }).catch(function () { return null; });
   }
 
+  // ---- a network that stopped answering ----------------------------------------------------------------------------------
+  var silentUntil = 0;
+
+  function networkSilent() {
+    return Date.now() < silentUntil;
+  }
+
+  // A fetch that can be aborted: a navigation is fetched as it came (a navigation request with options changes its mode).
+  function abortableFetch(request) {
+    var control = request.mode !== "navigate" && typeof AbortController === "function" ? new AbortController() : null;
+    var pending = control ? scope.fetch(request, {signal: control.signal}) : scope.fetch(request);
+    return {
+      promise: pending.then(function (response) {
+        silentUntil = 0;
+        return response;
+      }),
+      abort: function () {
+        if (control) {
+          control.abort();
+        }
+      }
+    };
+  }
+
+  // While the network is silent: the network, given up after BOUNDED_WAIT.
+  function boundedFetch(request) {
+    var call = abortableFetch(request);
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () {
+        call.abort();
+        reject(new Error("network silent"));
+      }, BOUNDED_WAIT);
+      call.promise.then(function (response) {
+        clearTimeout(timer);
+        resolve(response);
+      }, function (error) {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+  }
+
   // The network first. The kept copy answers when the network fails or the device is offline, and, once the network has been
-  // silent for NETWORK_TIMEOUT, only when there is one: with none the worker keeps waiting for the network.
+  // silent for NETWORK_TIMEOUT, only when there is one: with none the worker keeps waiting for the network. While the network
+  // is silent a kept script, style or font answers at once (a page is still asked of the network first).
   function networkFirst(request, state, runtime) {
     if (scope.navigator && scope.navigator.onLine === false) {
       return cachedCopy(request, state).then(function (hit) {
         return hit || Promise.reject(new Error("offline"));
       });
     }
+    if (request.mode !== "navigate" && networkSilent()) {
+      return cachedCopy(request, state).then(function (hit) {
+        return hit || boundedFetch(request);
+      });
+    }
     return new Promise(function (resolve, reject) {
       var settled = false;
       var timer = null;
+      var call = abortableFetch(request);
       function done(fn, value) {
         if (!settled) {
           settled = true;
@@ -338,12 +393,14 @@
       }
       timer = setTimeout(function () {
         cachedCopy(request, state).then(function (hit) {
-          if (hit) {
+          if (hit && !settled) {
+            silentUntil = Date.now() + SILENT_FOR;
             done(resolve, hit);
+            call.abort();
           }
         });
       }, NETWORK_TIMEOUT);
-      scope.fetch(request).then(function (response) {
+      call.promise.then(function (response) {
         var copy = runtime ? response.clone() : null;
         done(resolve, response);
         return copy ? keepRuntime(request, state, copy) : null;
@@ -352,6 +409,16 @@
           done(hit ? resolve : reject, hit || error);
         });
       });
+    });
+  }
+
+  // What the worker does not keep, asked by the page it is registered for: the network, bounded while it is silent.
+  function passThrough(request, clientId, scopePath) {
+    if (request.mode === "navigate" || !networkSilent()) {
+      return scope.fetch(request);
+    }
+    return clientInScope(clientId, scopePath).then(function (ours) {
+      return ours ? boundedFetch(request) : scope.fetch(request);
     });
   }
 
@@ -389,7 +456,7 @@
     }
     event.respondWith(readState().then(function (state) {
       if (!isOwner(state.owner) || !isCacheableUrl(request.url, scope.location.origin, state.context, state.never)) {
-        return scope.fetch(request);
+        return passThrough(request, event.clientId, scopePath);
       }
       if (navigation) {
         return networkFirst(request, state, false);

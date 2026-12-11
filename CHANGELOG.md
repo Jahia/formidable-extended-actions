@@ -41,7 +41,8 @@ PIDs, GraphQL fields, selector types and module ids are those of the separate mo
   attach the file again. A server that stops answering (a weak network, a paused server: the device still says it is
   online) no longer leaves the page blank or the form empty: the worker answers the page's kept files at once and gives up
   quickly on the ones it does not keep, and the page treats a server silent for 5 seconds as offline (answers kept, Submit
-  queued), asking again every 15 seconds.
+  queued), asking again every 15 seconds. A visitor who is not signed in sees only the line asking to sign in, without an empty
+  frame below it.
 * **Embed a form on another website** - a new module (`formidable-embed`) serves one form as a bare page for an iframe
   at `<form path>.embed.html.ajax`, sends `Content-Security-Policy: frame-ancestors 'self' <allowed websites>` on those
   responses only (also from Jahia's cache), and ships `embed.js` for the host page (the iframe takes the form's title,

@@ -132,6 +132,15 @@ test('a signed-in person gets their own working copy and queue, with Load and De
   assert.deepEqual(plain(page.worker[0].never), ['/cms/login', '/cms/logout']);
 });
 
+test('online as a guest with nothing waiting, only the sign-in line shows: no empty box', async () => {
+  const page = await openPage({fetchAnswer: () => ({status: 200, json: answer('guest', {signedIn: false})})});
+  assert.equal(page.document.querySelector('.fmdboff-status').textContent, 'SIGNIN');
+  const box = page.document.querySelector('.fmdboff-queue');
+  assert.ok(box, 'the panel is there');
+  assert.equal(box.hidden, true, 'the empty queue box is hidden');
+  assert.equal(box.childElementCount, 0);
+});
+
 test('online as a guest, the waiting answers are listed with a link to sign in, and nothing is put in the form or deleted', async () => {
   const page = await openPage({fetchAnswer: () => ({status: 200, json: answer('guest', {signedIn: false})}), seed: seedA});
   assert.equal(values(page).email, '');

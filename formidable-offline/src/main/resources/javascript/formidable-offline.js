@@ -580,6 +580,8 @@
         panel = el("div", "fmdboff-panel");
         statusLine = el("p", "fmdboff-status");
         queueBox = el("div", "fmdboff-queue");
+        // shown only once there are waiting answers to list
+        queueBox.hidden = true;
         panel.appendChild(statusLine);
         panel.appendChild(queueBox);
       }

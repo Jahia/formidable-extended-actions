@@ -29,6 +29,9 @@ export function config(extra = {}) {
 const FORM = `<input type="text" name="email"><input type="password" name="secret"><input type="text" name="pin">
   <input type="hidden" name="trace" value="t1"><textarea name="notes"></textarea><button type="submit">Go</button>`;
 
+// fetchAnswer's reply for a server that never answers
+export const HANG = 'hang';
+
 export function answer(owner, extra = {}) {
   return {signedIn: true, owner, enabled: true, reason: 'ok', ...extra};
 }
@@ -72,6 +75,8 @@ export async function openPage({path = '/sites/s/home/f.html', fetchAnswer, onli
     try {
       const reply = fetchAnswer(page.requests.length);
       if (reply instanceof Error) return Promise.reject(reply);
+      // a server that never answers: only an abort ends the request
+      if (reply === HANG) return new Promise((resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new w.DOMException('aborted', 'AbortError'))));
       return Promise.resolve({status: reply.status, ok: reply.status >= 200 && reply.status < 300,
         json: () => (reply.text !== undefined ? Promise.reject(new SyntaxError('not json')) : Promise.resolve(reply.json))});
     } catch (error) {

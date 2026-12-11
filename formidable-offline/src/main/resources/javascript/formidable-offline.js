@@ -27,7 +27,9 @@
  *
  * Whose data it is: every entry is keyed on the owner the endpoint answered. Offline, the owner is the last one this
  * browser saw online (the only case where memory stands in for the server: the request failed, or the device says it is
- * offline; any HTTP answer that is not the endpoint's 200 gives no owner and nothing is restored or listed). When another
+ * offline; any HTTP answer that is not the endpoint's 200 gives no owner and nothing is restored or listed). A server
+ * that does not answer within OWNER_WAIT_MS counts as a failed request: the page is then "unreachable", handled as offline
+ * (answers kept, sending queued), and asks again every UNREACHABLE_RETRY_MS, since the device announces nothing. When another
  * person is seen online, the previous owner's cached pages are deleted, and so are the waiting answers when the form says
  * "clear on sign-out". An answer is loaded only when the person signed in now is the one who saved it (asked right before).
  */
@@ -43,6 +45,8 @@
   var UNTRACKED_INITIATORS = {fetch: 1, xmlhttprequest: 1, beacon: 1, iframe: 1, frame: 1, navigation: 1};
   var READY_TIMEOUT = 3000;
   var CONNECTION_CHECK_MS = 3000;
+  var OWNER_WAIT_MS = 5000;
+  var UNREACHABLE_RETRY_MS = 15000;
   var SIGNOUT_TIMEOUT = 4000;
   var LOCK_PREFIX = "fmdboff-item-";
   var RESET_GUARD_MS = 1500;
@@ -541,7 +545,7 @@
     var messages = config.messages || {};
     var context = contextOf(config.worker, root.location.href);
     var state = {warnedFiles: false, filesLost: false, hiddenClass: "", owner: "", signedIn: false, ready: false, restoring: false, submitted: false, timer: 0, loaded: null,
-      notice: false, sessionEnded: false, release: null, memory: false, unknown: false, loading: false};
+      notice: false, sessionEnded: false, release: null, memory: false, unknown: false, loading: false, unreachable: false};
     var panel = null;
     var statusLine = null;
     var queueBox = null;
@@ -552,8 +556,13 @@
       return root.isSecureContext && "serviceWorker" in root.navigator && "caches" in root && "indexedDB" in root;
     }
 
-    function offline() {
+    function deviceOffline() {
       return root.navigator.onLine === false;
+    }
+
+    // Offline: the device says so, or the server did not answer the last time it was asked.
+    function offline() {
+      return deviceOffline() || state.unreachable;
     }
 
     function say(text, alert) {
@@ -587,7 +596,18 @@
 
     // ---- who ------------------------------------------------------------------------------------------
     function askOwner() {
-      return root.fetch(config.endpoint, {
+      var control = typeof root.AbortController === "function" ? new root.AbortController() : null;
+      var timer = 0;
+      var limit = new Promise(function (ignore, fail) {
+        timer = root.setTimeout(function () {
+          if (control) {
+            control.abort();
+          }
+          fail(new Error("no answer"));
+        }, OWNER_WAIT_MS);
+      });
+      var asked = root.fetch(config.endpoint, {
+        signal: control ? control.signal : undefined,
         method: "POST",
         credentials: "same-origin",
         headers: {"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest"},
@@ -598,6 +618,13 @@
           return {http: response.status};
         }
         return response.json().then(function (data) { return {data: data}; }, function () { return {http: 200}; });
+      });
+      return Promise.race([asked, limit]).then(function (answer) {
+        root.clearTimeout(timer);
+        return answer;
+      }, function (error) {
+        root.clearTimeout(timer);
+        throw error;
       });
     }
 
@@ -1228,11 +1255,25 @@
         wasOffline = false;
         resolve(true);
       }
+      // A server that stopped answering announces nothing when it comes back: it is asked again now and then.
+      var lastAsked = Date.now();
+      var asking = false;
+      function askAgain() {
+        asking = true;
+        lastAsked = Date.now();
+        var finish = function () {
+          asking = false;
+          wasOffline = offline();
+        };
+        resolve(true).then(finish, finish);
+      }
       function checkConnection() {
         if (offline() && !wasOffline) {
           wentOffline();
         } else if (!offline() && wasOffline) {
           wentOnline();
+        } else if (state.unreachable && !deviceOffline() && !asking && Date.now() - lastAsked >= UNREACHABLE_RETRY_MS) {
+          askAgain();
         }
       }
       root.addEventListener("offline", wentOffline);
@@ -1264,8 +1305,9 @@
 
     // Who the person is, then what follows: online, ask the endpoint; offline, the last owner this browser saw.
     function resolve(reload) {
-      var attempt = offline() ? Promise.reject(new Error("offline")) : askOwner();
+      var attempt = deviceOffline() ? Promise.reject(new Error("offline")) : askOwner();
       return attempt.then(function (answer) {
+        state.unreachable = false;
         if (answer.http !== undefined) {
           return noOwner();
         }
@@ -1297,6 +1339,7 @@
         // a worker that cannot be registered or does not answer must not keep the person from their working copy and queue
         return enableOnline().catch(function () { return null; }).then(function () { return afterOwner(); });
       }, function () {
+        state.unreachable = !deviceOffline();
         return fromMemory();
       });
     }

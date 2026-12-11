@@ -65,7 +65,7 @@ function boot({online = true, fetchImpl, clients = {}} = {}) {
     location: {origin: ORIGIN}, registration: {scope: ORIGIN + PAGE}, navigator: {onLine: online}, caches,
     addEventListener: (type, handler) => { listeners[type] = handler; },
     skipWaiting: () => Promise.resolve(), clients: {claim: () => Promise.resolve(), get: (id) => Promise.resolve(clients[id])},
-    fetch: (request) => { fetched.push(typeof request === 'string' ? request : request.url); return fetchImpl ? fetchImpl(request) : Promise.resolve(basic('network')); }
+    fetch: (request, init) => { fetched.push(typeof request === 'string' ? request : request.url); return fetchImpl ? fetchImpl(request, init) : Promise.resolve(basic('network')); }
   };
   loadScript('formidable-offline-sw.js', {
     self: scope, Request, Response, Headers, AbortController, URL,
@@ -281,4 +281,79 @@ test('a stale copy is not served after a timeout either', async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   release(basic('fresh'));
   assert.equal(await (await out.responded).text(), 'fresh');
+});
+
+// ---- a server that stops answering (a paused server, a weak network: navigator.onLine stays true) -------------------------
+// a network that never answers, and records what was aborted
+function hangingNetwork() {
+  const net = {aborted: [], pending: []};
+  net.fetchImpl = (request, init) => new Promise((resolve, reject) => {
+    net.pending.push({url: request.url, resolve});
+    if (init && init.signal) init.signal.addEventListener('abort', () => { net.aborted.push(new URL(request.url).pathname); reject(new DOMException('aborted', 'AbortError')); });
+  });
+  return net;
+}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+const KEPT_JS = '/modules/x/a.js';
+
+async function silentWorld(net) {
+  const world = boot({fetchImpl: net.fetchImpl, clients: {c: {url: ORIGIN + PAGE}, other: {url: ORIGIN + PAGE + '.print'}}});
+  await own(world);
+  const cache = await world.caches.open('fmdboff-' + OWNER);
+  await cache.put(ORIGIN + KEPT_JS, stamped('kept script', Date.now()));
+  // a kept script waits NETWORK_TIMEOUT, then the kept copy answers: the network is now silent
+  const first = world.fire(sub(KEPT_JS), {clientId: 'c'});
+  await tick();
+  world.fireTimers();
+  assert.equal(await (await first.responded).text(), 'kept script');
+  return world;
+}
+
+test('a silent network: the request the kept copy replaced is aborted, and kept scripts answer at once', async () => {
+  const net = hangingNetwork();
+  const world = await silentWorld(net);
+  await tick();
+  assert.deepEqual(net.aborted, [KEPT_JS], 'the connection is given back');
+  const asked = world.fetched.length;
+  const again = world.fire(sub(KEPT_JS), {clientId: 'c'});
+  assert.equal(await (await again.responded).text(), 'kept script');
+  assert.equal(world.fetched.length, asked, 'no network request, no timer to wait for');
+});
+
+test('a silent network: what the worker does not keep fails after a short wait instead of blocking the page', async () => {
+  const net = hangingNetwork();
+  const world = await silentWorld(net);
+  const csrf = world.fire(sub('/modules/CsrfServlet?tag=1'), {clientId: 'c'});
+  const missing = world.fire(sub('/modules/x/never-kept.js'), {clientId: 'c'});
+  await tick();
+  const waits = world.timers.filter((timer) => timer.live).map((timer) => timer.ms);
+  assert.deepEqual(waits, [1500, 1500]);
+  world.fireTimers();
+  await assert.rejects(csrf.responded, /network silent/);
+  await assert.rejects(missing.responded, /network silent/);
+  assert.deepEqual(net.aborted.slice(1).sort(), ['/modules/CsrfServlet', '/modules/x/never-kept.js']);
+});
+
+test('a silent network: a page that is not the registered one is left to the network, as if there were no worker', async () => {
+  const net = hangingNetwork();
+  const world = await silentWorld(net);
+  world.fire(sub('/modules/CsrfServlet?tag=1'), {clientId: 'other'});
+  await tick();
+  assert.equal(world.timers.filter((timer) => timer.live).length, 0, 'no bound');
+});
+
+test('a silent network: the page is still asked of the network first, and an answer ends the silence', async () => {
+  const net = hangingNetwork();
+  const world = await silentWorld(net);
+  await (await world.caches.open('fmdboff-' + OWNER)).put(ORIGIN + PAGE, stamped('kept page', Date.now()));
+  const page = world.fire(nav(PAGE));
+  await tick();
+  assert.equal(world.fetched.at(-1), ORIGIN + PAGE, 'the page went to the network');
+  assert.equal(world.timers.filter((timer) => timer.live).map((timer) => timer.ms)[0], 6000);
+  net.pending.at(-1).resolve(basic('fresh page'));
+  assert.equal(await (await page.responded).text(), 'fresh page');
+  const asked = world.fetched.length;
+  world.fire(sub(KEPT_JS), {clientId: 'c'});
+  await tick();
+  assert.equal(world.fetched.length, asked + 1, 'heard again: a kept script goes back to the network first');
 });

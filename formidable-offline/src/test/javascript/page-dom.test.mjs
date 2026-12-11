@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {IDBObjectStore} from 'fake-indexeddb';
-import {plain, FORM_ID, OWNER_A, OWNER_B, answer, openPage, seedDb, readDb, type, values, submit, respond, itemTexts, SUBMIT} from './dom.mjs';
+import {plain, FORM_ID, OWNER_A, OWNER_B, answer, openPage, seedDb, readDb, type, values, submit, respond, itemTexts, SUBMIT, HANG} from './dom.mjs';
 
 const ITEM = {owner: OWNER_A, entries: [['email', 'a@example.invalid'], ['notes', 'kept answer']]};
 const WORKING = {owner: OWNER_A, entries: [['email', 'working@example.invalid']]};
@@ -35,6 +35,53 @@ test('a device that says it is offline uses the last owner without asking', asyn
   assert.equal(values(page).email, 'working@example.invalid');
   assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 1);
   assert.equal(page.document.querySelectorAll('.fmdboff-discard, .fmdboff-send, .fmdboff-clear').length, 0, 'offline: nothing to load or delete');
+});
+
+// ---- a server that never answers (navigator.onLine stays true) ---------------------------------------------------------------
+// the owner request's limit and the retry, shortened: the script's 5 s wait takes 30 ms here, and its clock can be moved on
+function fastClock(page) {
+  const w = page.window;
+  const wait = w.setTimeout.bind(w);
+  w.setTimeout = (callback, ms, ...rest) => wait(callback, ms === 5000 ? 30 : ms, ...rest);
+  const now = w.Date.now.bind(w.Date);
+  page.later = 0;
+  w.Date.now = () => now() + page.later;
+}
+
+test('a server that never answers: after the wait the page is unreachable, works from memory, and keeps what is sent', async () => {
+  const page = await openPage({fetchAnswer: () => HANG, seed: seedA, setup: fastClock});
+  await page.settle(150);
+  assert.equal(values(page).email, 'working@example.invalid', 'the working copy is back');
+  assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 1);
+  assert.equal(page.document.querySelector('.fmdboff-status').textContent, 'OFFLINE');
+  assert.ok(page.requests[0].init.signal.aborted, 'the request was abandoned');
+  const {xhr, finished} = submit(page);
+  await page.settle(200);
+  assert.equal(page.xhrs.length, 0, 'nothing was sent to a server that does not answer');
+  assert.deepEqual(JSON.parse(xhr.responseText), {success: true, fmdbofflineQueued: true});
+  assert.deepEqual(finished, ['load']);
+  assert.equal((await readDb(page.window, 'queue')).length, 2);
+});
+
+test('an unreachable server is asked again now and then, and the page comes back when it answers', async () => {
+  let up = false;
+  const page = await openPage({fetchAnswer: () => (up ? signedInA() : HANG), seed: seedA, setup: fastClock});
+  await page.settle(150);
+  assert.equal(page.requests.length, 1);
+  page.tickConnection();
+  await page.settle(100);
+  assert.equal(page.requests.length, 1, 'not asked again at once');
+  up = true;
+  page.later = 16000;
+  page.tickConnection();
+  await page.settle(300);
+  assert.equal(page.requests.length, 2, 'asked again after the retry delay');
+  assert.notEqual(page.document.querySelector('.fmdboff-status').textContent, 'OFFLINE');
+  assert.ok(page.worker.some((message) => message.type === 'owner'), 'the worker is told the owner again');
+  assert.equal(page.document.querySelectorAll('.fmdboff-send').length, 1, 'Load is offered again');
+  page.tickConnection();
+  await page.settle(100);
+  assert.equal(page.requests.length, 2, 'the change is acted on once');
 });
 
 // ---- coming back online without being told (Firefox on a desktop can switch navigator.onLine and fire nothing) -----------------

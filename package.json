@@ -5,6 +5,7 @@
 	"type": "module",
 	"workspaces": [
 		"formidable-content",
+		"formidable-review",
 		"formidable-salesforce",
 		"formidable-hubspot",
 		"formidable-efficy"

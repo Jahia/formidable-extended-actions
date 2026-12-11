@@ -1,0 +1,10 @@
+{
+  "ink": "#0b6e8a",
+  "out": "src/main/resources/icons",
+  "icons": {
+    "fmdbrv:actionRun": "play",
+    "fmdbrv:approvalActionList": "list-checks",
+    "fmdbrvmix:review": "clipboard-check",
+    "fmdbrvmix:approvalActions": "badge-check"
+  }
+}

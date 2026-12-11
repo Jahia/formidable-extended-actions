@@ -1,8 +1,8 @@
 # formidable-extended-actions
 
 Custom form actions for [Formidable](https://github.com/Jahia/formidable), shipped **outside the Formidable core release** as
-a monorepo of **eleven independent Jahia modules**, one per family (seven families of form actions, one field action, and
-three extensions of the form itself: drafts, embedding on another website and the Sensitive switch). A Jahia installs only the families it uses: no
+a monorepo of **thirteen independent Jahia modules**, one per family (seven families of form actions, one field action, and
+five extensions of the form itself: drafts, embedding on another website, the Sensitive switch, multi-step cases and the review of answers). A Jahia installs only the families it uses: no
 Efficy module on a Jahia that has no Efficy. Five of the families used to be modules of the core repository (`Jahia/formidable`); the Redirect action was proposed there and ships here, the core keeping only the mechanism it uses.
 
 | Module (id = artifactId) | Form action(s) | Node types | Java package | Needs | Guide |
@@ -13,6 +13,8 @@ Efficy module on a Jahia that has no Efficy. Five of the families used to be mod
 | `formidable-drafts` | Drafts: answers kept in the browser, Save and continue later (a form mixin) | `fmdbdrmix:drafts` (types `fmdbdr:draftsFolder`, `fmdbdr:bucket`, `fmdbdr:draft`) | `org.jahia.modules.formidable.drafts` | Jahia 8.2.2.0+, `formidable-engine=0.6` | [docs/drafts.md](docs/drafts.md) |
 | `formidable-embed` | Embed a form on another website (an `embed` view, allowed sites, `embed.js`) | `fmdbemb:embedSettings` (mixin on the site) | `org.jahia.modules.formidable.embed` | Jahia 8.2.2.0+, `formidable-engine=0.6` | [docs/embed.md](docs/embed.md) |
 | `formidable-confidential` | Sensitive switch on a field (a mixin, no action) | `fmdbcfmix:sensitive` | none (no Java) | Jahia 8.2.2.0+, `formidable-engine=0.6`, `formidable-elements`, `formidable-extended-inputs` | [docs/confidential.md](docs/confidential.md) |
+| `formidable-cases` | Case step (a form action: steps filled by different groups, approval), Case summary (a field), My applications (a component) | `fmdbcs:caseStepAction`, `fmdbcs:caseSummary`, `fmdbcs:myApplications` | `org.jahia.modules.formidable.cases` | Jahia 8.2.2.0+, `formidable-engine=0.6`, `formidable-elements=0.6` | [docs/cases.md](docs/cases.md) |
+| `formidable-review` | Review of answers: approve or reject each answer, run the actions on approval (a form mixin, a permission and a role, GraphQL, a screen on the Results page) | `fmdbrvmix:review` and `fmdbrvmix:approvalActions` (types `fmdbrv:actionRun`, `fmdbrv:approvalActionList`) | `org.jahia.modules.formidable.review` | Jahia 8.2.2.0+, `formidable-engine=0.6`, `graphql-dxm-provider` | [docs/review.md](docs/review.md) |
 | `formidable-pdf` | PDF copy | `fmdbpdf:pdfCopyAction` | `org.jahia.modules.formidable.pdf` | Jahia 8.2.3.0+, `formidable-engine=0.6` | [docs/pdf.md](docs/pdf.md) |
 | `formidable-redirect` | Redirect | `fmdbred:redirectAction` | `org.jahia.modules.formidable.redirect` | Jahia 8.2.2.0+, `formidable-engine=0.6` | [docs/redirect.md](docs/redirect.md) |
 | `formidable-salesforce` | Create Salesforce Lead | `fmdbsfdc:createLeadAction` | `org.jahia.modules.formidable.salesforce` | Jahia 8.2.2.0+, `formidable-engine`, `graphql-dxm-provider` | [docs/salesforce.md](docs/salesforce.md) |
@@ -44,14 +46,14 @@ actions keeps working once the module replaces it.
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)   # JDK 17; Node 22 and Yarn 4 on the PATH (see mise.toml)
-mvn clean install                                   # the eleven jars; add -o to work offline
+mvn clean install                                   # the thirteen jars; add -o to work offline
 mvn clean install -pl formidable-hubspot            # one module (its parent is resolved from the reactor)
 ```
 
 `mvn clean install` checks the Content Editor layouts of every module (`scripts/check-editor-forms.mjs`, once, at the root),
-then builds each module: its Java unit tests and, for the modules with a UI extension (content, salesforce, hubspot, efficy),
+then builds each module: its Java unit tests and, for the modules with a UI extension (content, salesforce, hubspot, efficy, review),
 the front end (`yarn install`, `yarn lint`, then `yarn build`: `tsc --noEmit`, `vitest run`, `vite build`). Each jar is
-`formidable-<name>/target/formidable-<name>-0.1.0-SNAPSHOT.jar`; the four UI modules carry `javascript/apps/remoteEntry.js`
+`formidable-<name>/target/formidable-<name>-0.1.0-SNAPSHOT.jar`; the five UI modules carry `javascript/apps/remoteEntry.js`
 and `javascript/apps/package.json`. Use Maven 3.8 (pinned to `maven = "3"` in `mise.toml`: 3.9 logs dependency-scan errors in
 the Jahia plugin and may write a wrong `Import-Package`; check the manifest if you build with 3.9).
 
@@ -67,7 +69,7 @@ The group id is `org.jahia.community.modules`: the jars carry no `Jahia-Signatur
 
 ```
 pom.xml                 aggregator: shared versions (dependencyManagement) and plugin settings, <modules>
-package.json, yarn.lock Yarn 4 workspaces (content, salesforce, hubspot, efficy), one lock file
+package.json, yarn.lock Yarn 4 workspaces (content, salesforce, hubspot, efficy, review), one lock file
 eslint.config.shared.js the ESLint rule set every UI module's eslint.config.js reuses
 scripts/check-editor-forms.mjs   every module's forms/*.json against that module's own definitions.cnd
 formidable-<name>/
@@ -75,6 +77,7 @@ formidable-<name>/
   src/main/java/org/jahia/modules/formidable/<name>/   the family's code (and src/test/java)
   src/main/resources/META-INF/definitions.cnd          its node types, its namespaces declared once
   src/main/resources/META-INF/configurations/          accounts only: the default configuration
+  src/main/import/                                     review only: permissions.xml, then roles.xml (the permission before the role)
   src/main/resources/META-INF/jahia-content-editor-forms/   its layouts (forms/) and selector bindings (fieldsets/)
   src/main/resources/resources/formidable-<name>{,_fr,_pt}.properties   labels, tooltips and visitor sentences
   src/main/resources/icons/                            one icon per node type

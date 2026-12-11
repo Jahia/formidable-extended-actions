@@ -18,7 +18,7 @@ public final class Texts {
     static final String[] SCRIPT_KEYS = {"ready", "offline", "unsupported", "signInNeeded", "notReady", "waitingOne", "waitingMany",
             "saved", "stateWaiting", "stateRefused", "stateSignIn", "stateInForm", "send", "discard", "confirmDiscard", "clearAll",
             "confirmClear", "cleared", "queued", "sentOk", "signInToSend", "signIn", "refused", "unreachable", "tooLarge",
-            "queueFull", "storageFailed", "sensitiveNote", "retention", "restored", "signOutConfirm", "loadedInForm", "loadedReview", "loadedReviewSteps", "wrongOwner", "ownerUnknown",
+            "queueFull", "storageFailed", "filesNotKept", "sensitiveNote", "retention", "restored", "signOutConfirm", "loadedInForm", "loadedReview", "loadedReviewSteps", "wrongOwner", "ownerUnknown",
             "statePartial", "confirmPartial", "partial", "lockedElsewhere"};
 
     private static final ResourceBundle.Control NO_FALLBACK =

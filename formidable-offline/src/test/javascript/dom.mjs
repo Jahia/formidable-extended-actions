@@ -14,7 +14,7 @@ export const MESSAGES = {
   waitingMany: '{count} waiting', saved: 'Saved {date} {fields} {files}', stateWaiting: 'WAITING', stateRefused: 'REFUSED {message}',
   stateSignIn: 'SIGNIN-STATE', stateInForm: 'INFORM', send: 'Load', discard: 'Delete', confirmDiscard: 'discard?', clearAll: 'Clear all',
   confirmClear: 'clear?', cleared: 'cleared', queued: 'QUEUED', sentOk: 'SENT', signInToSend: 'SIGNIN-TO-SEND', signIn: 'Sign in',
-  refused: 'REFUSEDMSG', unreachable: 'UNREACHABLE', tooLarge: 'big {mb}', queueFull: 'full {max}', storageFailed: 'storage',
+  refused: 'REFUSEDMSG', unreachable: 'UNREACHABLE', tooLarge: 'big {mb}', queueFull: 'full {max}', storageFailed: 'storage', filesNotKept: 'FILESNOTKEPT',
   sensitiveNote: 'note', retention: '{days} days', restored: 'restored {date}', signOutConfirm: '{count} will be deleted', loadedInForm: 'replace?',
   loadedReview: 'LOADED', loadedReviewSteps: 'LOADED-STEPS', wrongOwner: 'WRONG-OWNER', ownerUnknown: 'OWNER-UNKNOWN',
   statePartial: 'PARTIAL', confirmPartial: 'confirm partial?', partial: 'PARTIALMSG', lockedElsewhere: 'LOCKED'
@@ -45,7 +45,7 @@ export async function openPage({path = '/sites/s/home/f.html', fetchAnswer, onli
   {url: 'https://site.example' + path, runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole});
   const w = dom.window;
   await new Promise((resolve) => (w.document.readyState === 'complete' ? resolve() : w.addEventListener('load', resolve)));
-  const page = {window: w, document: w.document, logs, online, requests: [], xhrs: [], registered: [], worker: [], confirms: [], now: Date.now()};
+  const page = {window: w, document: w.document, logs, online, requests: [], xhrs: [], registered: [], worker: [], intervals: [], confirms: [], now: Date.now()};
   if (setup) setup(page);
   Object.defineProperty(w, 'isSecureContext', {value: true});
   Object.defineProperty(w.navigator, 'onLine', {get: () => page.online, configurable: true});
@@ -82,6 +82,9 @@ export async function openPage({path = '/sites/s/home/f.html', fetchAnswer, onli
   const proto = w.XMLHttpRequest.prototype;
   proto.open = function () {};
   proto.send = function (body) { page.xhrs.push({xhr: this, body}); };
+  // the script's connection check: kept by the test (call page.tickConnection()), never left to hold the process open
+  w.setInterval = (callback, ms) => { page.intervals.push({callback, ms}); return page.intervals.length; };
+  page.tickConnection = () => page.intervals.forEach((timer) => timer.callback());
   if (seed) await seed(w);
   w.eval(SOURCE);
   page.settle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));

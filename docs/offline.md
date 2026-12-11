@@ -194,10 +194,28 @@ proxy, let the container read `X-Forwarded-For` (Tomcat `RemoteIpValve`), or eve
   They need Node 22 and Yarn 4 (`yarn install` in the build fetches jsdom and fake-indexeddb as dev dependencies).
 * **No Cypress spec** ships with the module: the repository's `tests/` folder is reference material that is not wired to a
   runner yet.
-* **Live scenarios** were run with Playwright scripts kept outside the repository, in Chromium (headless) against a local
-  Jahia 8.2.3.7. Firefox and WebKit were not available on the test machine: the code uses the Cache API, IndexedDB,
-  `navigator.locks` (optional) and the service worker API only, but the scenarios were not run there. Safari's storage eviction
-  is described above.
+* **Live scenarios** were run with Playwright scripts kept outside the repository, headless, against a local Jahia 8.2.3.7, in
+  three engines: **Chromium**, **Firefox** (151) and **WebKit** (Playwright's build, the engine of Safari). Each run covers the
+  offline reload on the render, the language-prefixed and the live-render URL, the working copy with a file, the password and
+  Sensitive fields never kept, the offline submit, Load and the real submit on a flat and a stepped form (one request, mail
+  with the attachment), a session that ended (401 keeps the answer), the owner mismatch, the owner endpoint answering 429
+  (nothing restored), drafts, the sign-out purge, the guest and CAPTCHA forms refused, and the worker not answering another
+  page. **Real Safari (macOS, iOS) was not run**: it needs "Allow remote automation" in Safari's developer settings, or a device;
+  see the engine notes below for what is left to check there. A vanity URL was not run (it resolves only when the site owns
+  its server name).
+
+## Browser notes
+
+What differs between engines, and what the module does about it:
+
+| Engine | Difference | What the module does |
+|---|---|---|
+| Firefox (desktop) | `navigator.onLine` can switch back to `true` without an `online` event | besides the events, the page looks at `navigator.onLine` every 3 seconds, when the tab gets the focus and when it becomes visible, and acts once on a change |
+| WebKit and Safari | IndexedDB can refuse to store a `File` (seen in an ephemeral or private profile) | the write is tried again without the files: the text is kept and the person is told to attach the files again before sending; **Load** gives back the text, not the file |
+| WebKit and Safari | Playwright's own offline emulation fails every navigation, even one a service worker could answer, so the tests cut the network with a proxy | no change to the module |
+| WebKit and Safari | script-written storage (IndexedDB, Cache API, worker registrations) is deleted after seven days without a visit; the persistent-storage request is not honoured by every version | the working copy and queue are bounded by `retentionDays` anyway: an answer left waiting for longer than a week on Safari can disappear |
+| Firefox | `navigator.storage.persist()` can show a permission prompt to the person | the module asks once, best effort, and works without the permission |
+| every engine | a service worker controls the page only after its first online visit | the status line reads "available offline" once the worker is registered; in the three engines tested the page was controlled after that visit |
 
 ## Troubleshooting
 

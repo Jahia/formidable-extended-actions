@@ -42,6 +42,7 @@
   var QUEUED_MARK = "fmdbofflineQueued";
   var UNTRACKED_INITIATORS = {fetch: 1, xmlhttprequest: 1, beacon: 1, iframe: 1, frame: 1, navigation: 1};
   var READY_TIMEOUT = 3000;
+  var CONNECTION_CHECK_MS = 3000;
   var SIGNOUT_TIMEOUT = 4000;
   var LOCK_PREFIX = "fmdboff-item-";
   var RESET_GUARD_MS = 1500;
@@ -539,7 +540,7 @@
     form.setAttribute("data-fmdboff-ready", "1");
     var messages = config.messages || {};
     var context = contextOf(config.worker, root.location.href);
-    var state = {hiddenClass: "", owner: "", signedIn: false, ready: false, restoring: false, submitted: false, timer: 0, loaded: null,
+    var state = {warnedFiles: false, filesLost: false, hiddenClass: "", owner: "", signedIn: false, ready: false, restoring: false, submitted: false, timer: 0, loaded: null,
       notice: false, sessionEnded: false, release: null, memory: false, unknown: false, loading: false};
     var panel = null;
     var statusLine = null;
@@ -702,6 +703,29 @@
       return keptEntries(Array.from(new root.FormData(form).entries()), rules);
     }
 
+    // A browser that refuses to store a File in IndexedDB (WebKit in a private or ephemeral profile throws on it) must not lose
+    // the whole answer: the write is tried again without the files, and the person is told to attach them again.
+    function withoutFiles(pairs) {
+      return pairs.filter(function (pair) { return typeof pair[1] === "string"; });
+    }
+
+    function hasFiles(pairs) {
+      return withoutFiles(pairs).length !== pairs.length;
+    }
+
+    function putKeepingText(storeName, record) {
+      return tx(storeName, "readwrite", function (store) { return store.put(record); }).catch(function (error) {
+        if (!hasFiles(record.entries)) {
+          return Promise.reject(error);
+        }
+        var plain = Object.assign({}, record, {entries: withoutFiles(record.entries)});
+        return tx(storeName, "readwrite", function (store) { return store.put(plain); }).then(function (key) {
+          state.filesLost = true;
+          return key;
+        });
+      });
+    }
+
     function writeWorking() {
       if (!mayKeep() || state.restoring || state.submitted) {
         return Promise.resolve();
@@ -714,9 +738,15 @@
         say(format(messages.tooLarge, {mb: Math.round(config.maxAnswerBytes / 1048576)}), true);
         return Promise.resolve();
       }
-      return tx("working", "readwrite", function (store) {
-        return store.put({key: workingKey(), owner: state.owner, formId: config.formId, entries: pairs, savedAt: Date.now()});
-      }).catch(function () { say(messages.storageFailed, true); });
+      return putKeepingText("working", {key: workingKey(), owner: state.owner, formId: config.formId, entries: pairs, savedAt: Date.now()}).then(function () {
+        if (state.filesLost) {
+          state.filesLost = false;
+          if (!state.warnedFiles) {
+            state.warnedFiles = true;
+            say(messages.filesNotKept, true);
+          }
+        }
+      }, function () { say(messages.storageFailed, true); });
     }
 
     function forgetWorking() {
@@ -768,7 +798,7 @@
           item.id = state.loaded;
           item.createdAt = (rows.filter(function (row) { return row.id === state.loaded; })[0] || item).createdAt;
         }
-        return tx("queue", "readwrite", function (store) { return store.put(item); });
+        return putKeepingText("queue", item);
       }).then(function () {
         state.notice = true;
         watchSuccessBox();
@@ -1083,11 +1113,13 @@
       var scopeNode = form.parentNode;
       var observer = new root.MutationObserver(function () {
         var content = scopeNode.querySelector(".fmdb-message-success .fmdb-message-content");
-        if (content && content.textContent !== messages.queued) {
+        var text = messages.queued + (state.filesLost ? " " + messages.filesNotKept : "");
+        if (content && content.textContent !== text) {
           observer.disconnect();
           state.notice = false;
-          content.textContent = messages.queued;
-          say(messages.queued, false);
+          state.filesLost = false;
+          content.textContent = text;
+          say(text, false);
         }
       });
       observer.observe(scopeNode, {childList: true, subtree: true, characterData: true});
@@ -1183,8 +1215,31 @@
         queueOffline: queueOffline,
         settled: settled
       };
-      root.addEventListener("offline", function () { renderStatus(); renderQueue(); });
-      root.addEventListener("online", function () { resolve(true); });
+      // The connection coming back is not always announced: Firefox on a desktop can switch navigator.onLine without firing
+      // "online", and a tab in the background hears nothing. The events are the quick path; a look at navigator.onLine when
+      // the person returns to the tab and every few seconds is the one that cannot be missed. The change is acted on once.
+      var wasOffline = offline();
+      function wentOffline() {
+        wasOffline = true;
+        renderStatus();
+        renderQueue();
+      }
+      function wentOnline() {
+        wasOffline = false;
+        resolve(true);
+      }
+      function checkConnection() {
+        if (offline() && !wasOffline) {
+          wentOffline();
+        } else if (!offline() && wasOffline) {
+          wentOnline();
+        }
+      }
+      root.addEventListener("offline", wentOffline);
+      root.addEventListener("online", wentOnline);
+      root.addEventListener("focus", checkConnection);
+      root.document.addEventListener("visibilitychange", checkConnection);
+      root.setInterval(checkConnection, CONNECTION_CHECK_MS);
       watchSignOut();
       new root.MutationObserver(function () {
         if (panel && !panel.isConnected) {

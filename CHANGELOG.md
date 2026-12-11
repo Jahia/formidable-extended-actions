@@ -36,6 +36,9 @@ PIDs, GraphQL fields, selector types and module ids are those of the separate mo
   signed-in person; another person signing in on the browser deletes the previous person's cached pages, and their answers too
   when the form has "Delete waiting answers at sign-out" on (the default). Limits in age and size, and the sign-in and sign-out
   paths, in `org.jahia.modules.formidable.offline.cfg`. See [docs/offline.md](docs/offline.md).
+  Run in Chromium, Firefox and WebKit. The page notices a connection that comes back without an `online` event
+  (Firefox), and a browser that cannot store an attached file in IndexedDB (WebKit) keeps the text and asks the person to
+  attach the file again.
 * **Embed a form on another website** - a new module (`formidable-embed`) serves one form as a bare page for an iframe
   at `<form path>.embed.html.ajax`, sends `Content-Security-Policy: frame-ancestors 'self' <allowed websites>` on those
   responses only (also from Jahia's cache), and ships `embed.js` for the host page (the iframe takes the form's title,

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {IDBObjectStore} from 'fake-indexeddb';
 import {plain, FORM_ID, OWNER_A, OWNER_B, answer, openPage, seedDb, readDb, type, values, submit, respond, itemTexts, SUBMIT} from './dom.mjs';
 
 const ITEM = {owner: OWNER_A, entries: [['email', 'a@example.invalid'], ['notes', 'kept answer']]};
@@ -34,6 +35,44 @@ test('a device that says it is offline uses the last owner without asking', asyn
   assert.equal(values(page).email, 'working@example.invalid');
   assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 1);
   assert.equal(page.document.querySelectorAll('.fmdboff-discard, .fmdboff-send, .fmdboff-clear').length, 0, 'offline: nothing to load or delete');
+});
+
+// ---- coming back online without being told (Firefox on a desktop can switch navigator.onLine and fire nothing) -----------------
+test('a connection that comes back without an "online" event is noticed by the periodic check', async () => {
+  const page = await openPage({online: false, fetchAnswer: signedInA, seed: seedA});
+  assert.equal(page.requests.length, 0);
+  assert.equal(page.document.querySelectorAll('.fmdboff-send').length, 0, 'offline: nothing to load');
+  assert.ok(page.intervals.length >= 1 && page.intervals[0].ms <= 5000, 'a check every few seconds');
+  page.online = true;
+  page.tickConnection();
+  await page.settle(300);
+  assert.equal(page.requests.length, 1, 'who is signed in was asked');
+  assert.equal(page.document.querySelectorAll('.fmdboff-send').length, 1, 'Load is offered');
+  assert.equal(page.document.querySelectorAll('.fmdboff-discard').length, 1);
+});
+
+test('the same change is acted on once, whichever of the event, the focus or the check reports it', async () => {
+  const page = await openPage({online: false, fetchAnswer: signedInA, seed: seedA});
+  page.online = true;
+  page.window.dispatchEvent(new page.window.Event('online'));
+  page.window.dispatchEvent(new page.window.Event('focus'));
+  page.document.dispatchEvent(new page.window.Event('visibilitychange'));
+  page.tickConnection();
+  await page.settle(300);
+  assert.equal(page.requests.length, 1);
+});
+
+test('a connection that drops without an "offline" event is noticed too, and nothing is asked while it is down', async () => {
+  const page = await openPage({fetchAnswer: signedInA, seed: seedA});
+  assert.equal(page.document.querySelectorAll('.fmdboff-send').length, 1);
+  const asked = page.requests.length;
+  page.online = false;
+  page.tickConnection();
+  await page.settle(200);
+  assert.equal(page.document.querySelectorAll('.fmdboff-send').length, 0, 'offline: nothing to load or delete');
+  page.tickConnection();
+  await page.settle(100);
+  assert.equal(page.requests.length, asked, 'no request while offline');
 });
 
 test('a signed-in person gets their own working copy and queue, with Load and Delete', async () => {
@@ -75,6 +114,66 @@ test('a page whose address ends with a slash registers no worker', async () => {
   assert.equal(page.registered.length, 0);
   assert.equal(page.worker.length, 0);
   assert.equal(values(page).email, 'working@example.invalid', 'the working copy still works');
+});
+
+// ---- a browser that cannot store a File in IndexedDB (WebKit in a private or ephemeral profile) -------------------------------
+function refuseFiles() {
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (record, key) {
+    if (record && Array.isArray(record.entries) && record.entries.some((entry) => typeof entry[1] !== 'string')) {
+      throw new DOMException('refused', 'DataCloneError');
+    }
+    return put.call(this, record, key);
+  };
+  return () => { IDBObjectStore.prototype.put = put; };
+}
+
+test('when the browser refuses to store a file, the answer is queued without it and the person is told', async () => {
+  const restore = refuseFiles();
+  try {
+    const page = await openPage({fetchAnswer: signedInA});
+    page.online = false;
+    type(page, 'email', 'offline@example.invalid');
+    const xhr = new page.window.XMLHttpRequest();
+    xhr.open('POST', SUBMIT);
+    const body = new page.window.FormData(page.document.querySelector('form'));
+    body.append('attachment', new page.window.File(['hello'], 'a.txt'));
+    xhr.send(body);
+    await page.settle(400);
+    const success = page.document.createElement('div');
+    success.className = 'fmdb-message fmdb-message-success';
+    success.innerHTML = '<div class="fmdb-message-content">island says sent</div>';
+    page.document.querySelector('form').parentNode.appendChild(success);
+    await page.settle(300);
+    const rows = await readDb(page.window, 'queue');
+    assert.equal(rows.length, 1, 'the answer is kept');
+    assert.ok(plain(rows[0].entries).some((entry) => entry[0] === 'email'));
+    assert.ok(!plain(rows[0].entries).some((entry) => entry[0] === 'attachment'), 'without the file');
+    assert.equal(success.textContent.includes('FILESNOTKEPT'), true, 'the person is told to attach it again');
+  } finally {
+    restore();
+  }
+});
+
+test('a browser that can store files keeps them (the fallback is not taken)', async () => {
+  const page = await openPage({fetchAnswer: signedInA});
+  page.online = false;
+  type(page, 'email', 'offline@example.invalid');
+  const xhr = new page.window.XMLHttpRequest();
+  xhr.open('POST', SUBMIT);
+  const body = new page.window.FormData(page.document.querySelector('form'));
+  body.append('attachment', new page.window.File(['hello'], 'a.txt'));
+  xhr.send(body);
+  await page.settle(400);
+  const success = page.document.createElement('div');
+  success.className = 'fmdb-message fmdb-message-success';
+  success.innerHTML = '<div class="fmdb-message-content">island says sent</div>';
+  page.document.querySelector('form').parentNode.appendChild(success);
+  await page.settle(300);
+  const rows = await readDb(page.window, 'queue');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].entries.some((entry) => entry[0] === 'attachment'), true);
+  assert.equal(success.textContent.includes('FILESNOTKEPT'), false);
 });
 
 // ---- the XHR wrapper and what the drafts module hears -----------------------------------------------------------------

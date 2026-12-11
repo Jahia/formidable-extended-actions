@@ -1,0 +1,59 @@
+<nt = 'http://www.jcp.org/jcr/nt/1.0'>
+<mix = 'http://www.jcp.org/jcr/mix/1.0'>
+<jnt = 'http://www.jahia.org/jahia/nt/1.0'>
+<jmix = 'http://www.jahia.org/jahia/mix/1.0'>
+<fmdb = 'http://www.jahia.org/jahia/fmdb/nt/1.0'>
+<fmdbmix = 'http://www.jahia.org/jahia/fmdb/mix/1.0'>
+<fmdbrv = 'http://www.jahia.org/jahia/fmdbrv/nt/1.0'>
+<fmdbrvmix = 'http://www.jahia.org/jahia/fmdbrv/mix/1.0'>
+
+// Formidable Review: the review of a submitted answer. The mixin is added by the server to an answer the first time a
+// reviewer touches it (an answer with no status is "new": nothing changes at submission), and extends the engine's
+// answer type so the repository explorer shows it. Answers live in the live workspace and only the server writes these
+// fields, after checking that the caller holds the "review results" permission on the site.
+// reviewStatus: new, inReview (assigned), approved or rejected; the decision is final. Every property stays indexed:
+// the list of a form filters on reviewStatus and reviewAssignee with a query.
+// reviewDecidedBy is the username of the reviewer, recorded by the server; reviewNotes is plain text, rendered escaped.
+[fmdbrvmix:review] mixin
+ extends = fmdb:formSubmission
+ - reviewStatus (string, choicelist[resourceBundle]) = 'new' autocreated < 'new', 'inReview', 'approved', 'rejected'
+ - reviewAssignee (string)
+ - reviewNotes (string, textarea) indexed=no
+ - reviewDecidedBy (string)
+ - reviewDecidedAt (date)
+ + * (fmdbrv:actionRun) = fmdbrv:actionRun
+
+// What one approval action did for one answer: a child of the answer named run-<identifier of the action>, rewritten
+// when the reviewer retries. outcome: running (started, not finished), success or error. It is what makes an approval
+// idempotent: an action with a success is never run again for the answer, and one that failed waits for a retry.
+// message is the error the action reported; messageKey is the code of a refusal of this module (an action that needs a
+// sensitive value or the submitter), which the screen shows in the reviewer's language.
+[fmdbrv:actionRun] > jnt:content, jmix:hiddenType
+ - actionId (string) mandatory
+ - actionType (string) mandatory indexed=no
+ - actionName (string) indexed=no
+ - outcome (string, choicelist[resourceBundle]) = 'running' mandatory autocreated indexed=no < 'running', 'success', 'error'
+// cnd-check-ignore(missingI18n): the error text of an action, written at run time by the server and never edited
+ - message (string, textarea) indexed=no
+// cnd-check-ignore(missingI18n): a code written at run time by the server and never edited; the screen translates it
+ - messageKey (string) indexed=no
+ - attempts (long) = 1 autocreated indexed=no
+ - ranAt (date) indexed=no
+ - ranBy (string) indexed=no
+
+// The list of the "actions on approval" of a form, directly under the form beside its own "actions" list. The engine
+// runs only the "actions" list when the form is submitted; this one is run by this module when a reviewer approves an
+// answer, with the values the answer stored. An action of the CRM connectors reads its settings and the values and
+// finds its form two levels above its own node, so it works from here as it does from the other list. An action that
+// needs a sensitive value (never stored) cannot wait for an approval.
+[fmdbrv:approvalActionList] > jnt:content, jmix:list, mix:title, jmix:systemNameReadonly, jmix:hideDeleteAction
+ orderable
+ - jcr:title (string) = resourceBundle('fmdbrv_approvalActionList') autocreated i18n
+ + * (fmdbmix:formAction) = fmdbmix:formAction version
+
+// The switch that gives a form its list of actions on approval. On, it creates the list; off, it removes it. Like
+// the engine's own lists, a form that has it is reviewed only when the answers are kept (the Save to JCR action).
+[fmdbrvmix:approvalActions] mixin
+ extends = fmdbmix:formRoot
+ itemtype = content
+ + approvalActions (fmdbrv:approvalActionList) = fmdbrv:approvalActionList autocreated

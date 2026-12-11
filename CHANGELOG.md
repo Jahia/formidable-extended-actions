@@ -29,10 +29,28 @@ PIDs, GraphQL fields, selector types and module ids are those of the separate mo
   its height follows the form, a `formidable:submitted` event fires on the iframe). The allowed websites are a setting
   of the site (`fmdbemb:embedSettings`, `allowedHosts`, origins only, `http` for localhost only). Guest forms only:
   browsers block third-party cookies. See [docs/embed.md](docs/embed.md).
+* **Review of answers** - a new module (`formidable-review`) lets a reviewer approve or reject each answer of a form
+  before it goes on. A form mixin (`fmdbrvmix:approvalActions`) adds a second list, **Actions on approval**, for the CRM
+  or ERP actions: they run once, with the stored values, when an answer is approved, and never when it is rejected; a
+  failed action is shown with its error and can be run again, one that succeeded never runs twice. The answers get a
+  status (new, in review, approved, rejected), an assignee, notes and the reviewer's name. A reviewer needs the
+  permission `formidableReviewResults` (role **Form results reviewer**) on the site and the right to read the form's
+  results: answers are read with the reviewer's own session, and a system session writes the review fields only after
+  that read. Each action on approval runs in a guest session of its own; actions that need the visitor who submitted
+  (Create content, accounts, redirects, Save to JCR) are refused with a recorded message. A GraphQL extension (`formidableReview`) and a
+  **Review answers** button on the Results page (English, French, Portuguese). An action that needs a sensitive value
+  cannot wait for approval. See [docs/review.md](docs/review.md).
 * **Sensitive switch** - a new module (`formidable-confidential`) adds a Sensitive switch (`fmdbcfmix:sensitive`) to a
   field. The value is checked, then never stored, mailed, logged or sent to analytics or jExperience; only an action
   that opts in (Create account, Sign in) receives it, and nobody can read it after the submission. File, hidden,
   consent and password fields are not offered. See [docs/confidential.md](docs/confidential.md).
+* **Cases** - a new module (`formidable-cases`) for multi-party processes: a Case step form action (case type, step
+  position, allowed group, next group and page, approval, may read earlier steps) makes step 1 create a case and later
+  steps, filled by other groups, add to it; the server checks the group and that the case is at that step. A Case summary
+  field shows the earlier steps the user may read, and a My applications component lists the user's cases and the cases
+  waiting for the user's groups, never from the HTML cache. Cases are visitor data written to `live`, not published;
+  mails to the next group and to the applicant use only the origin set in `org.jahia.modules.formidable.cases.cfg`. See
+  [docs/cases.md](docs/cases.md).
 * **Flight number check** - a new field action (`fmdbflt:flightCheckAction`, module `formidable-flight-check`) checks
   a flight number as the visitor leaves the field and at submission: against the site's own airline schedule
   (`ownFlights`, empty by default) or AeroDataBox through RapidAPI (the operator's key in

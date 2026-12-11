@@ -1,0 +1,114 @@
+{
+    "review": {
+        "action": {
+            "label": "Review answers",
+            "title": "Approve or reject the answers of the selected form before they go on"
+        },
+        "dialog": {
+            "title": "Review answers",
+            "close": "Close"
+        },
+        "filter": {
+            "label": "Filter by status",
+            "all": "All",
+            "new": "New",
+            "inReview": "In review",
+            "approved": "Approved",
+            "rejected": "Rejected"
+        },
+        "status": {
+            "new": "New",
+            "inReview": "In review",
+            "approved": "Approved",
+            "rejected": "Rejected"
+        },
+        "actionState": {
+            "pending": "Not run yet",
+            "running": "Running",
+            "success": "Done",
+            "error": "Failed"
+        },
+        "empty": "No answer to review here.",
+        "table": {
+            "date": "Submitted",
+            "status": "Status",
+            "assignee": "Assigned to",
+            "open": "Open",
+            "rowsPerPage": "Answers per page",
+            "of": "of",
+            "total": "{{count}} answer",
+            "total_plural": "{{count}} answers"
+        },
+        "detail": {
+            "select": "Select an answer to review it.",
+            "title": "Answer",
+            "close": "Close the answer",
+            "formProblemTitle": "The form is not published",
+            "formNotPublished": "Publish the form to see its actions on approval and to approve answers.",
+            "assignedTo": "Assigned to {{user}}",
+            "decidedBy": "Decided by {{user}}, {{date}}",
+            "answer": "Submitted values",
+            "files": "Uploaded files",
+            "actionsTitle": "Actions on approval",
+            "reviewTitle": "Your decision",
+            "notes": "Notes",
+            "notesPlaceholder": "Notes for the record (optional)",
+            "approve": "Approve",
+            "reject": "Reject",
+            "assignTitle": "Assign",
+            "assignToMe": "Assign to me",
+            "release": "Release",
+            "assigneeLabel": "Username to assign to",
+            "assigneePlaceholder": "Username",
+            "assign": "Assign"
+        },
+        "error": {
+            "title": "The request was refused",
+            "codes": {
+                "denied": "Permission denied",
+                "invalid": "The request is not valid",
+                "invalidUsername": "Invalid username",
+                "invalidStatus": "Unknown status: use new, inReview, approved or rejected",
+                "invalidDecision": "A decision is approved or rejected",
+                "notesTooLong": "The notes are limited to {{max}} characters",
+                "decisionFinal": "This answer was already decided: a decision is final",
+                "changedElsewhere": "The answer was changed by someone else: reload it and try again",
+                "formNotPublished": "The form is not published: publish it, then approve the answer",
+                "onlyApprovedRetry": "Only an approved answer has actions to run again",
+                "assigneeCannotReview": "This user cannot review the answers of the site",
+                "repository": "The review could not read or write the answers"
+            }
+        },
+        "actions": {
+            "none": "This form has no action on approval: approving only records the decision.",
+            "needsSensitive": "Needs a sensitive value, which is never stored: this action cannot run after the submission.",
+            "noHandler": "No installed module runs this type of action.",
+            "ran": "Last run {{date}} by {{user}}, attempt {{attempts}}.",
+            "retry": "Run the failed actions again",
+            "blockedTitle": "An action cannot wait for approval",
+            "blocked": "{{names}} cannot run on approval: it needs a sensitive value that is not stored, or the visitor who submitted. Move it to the actions of the form, which run at submission.",
+            "dependsOnSubmitter": "Needs the visitor who submitted (an account, a redirect, a content created as the visitor, a second stored answer): this action cannot run on approval.",
+            "willRun": "Approving runs this action once.",
+            "willRun_plural": "Approving runs these {{count}} actions in order, once."
+        },
+        "notice": {
+            "title": "Something to know",
+            "busy": "Another reviewer is running an action of this answer right now. This call stopped there: reload the answer in a moment, then run the failed actions again if one is left."
+        },
+        "confirm": {
+            "approvedTitle": "Approve this answer?",
+            "approved": "Approving is final. It runs the actions on approval of the form, in order, and what they send goes out.",
+            "rejectedTitle": "Reject this answer?",
+            "rejected": "Rejecting is final. No action runs.",
+            "yes": "Confirm",
+            "cancel": "Cancel"
+        },
+        "runMessage": {
+            "dependsOnSubmitter": "This action needs the visitor who submitted (an account, a redirect, a content created as the visitor or a second stored answer): it cannot run on approval.",
+            "needsSensitive": "This action needs a sensitive value, which is never stored: it cannot run on approval.",
+            "noHandler": "No installed module runs this type of action.",
+            "guestCannotRead": "The action or its form cannot be read as a visitor: the action cannot run on approval.",
+            "repository": "The review could not read or write the answers"
+        }
+    }
+}

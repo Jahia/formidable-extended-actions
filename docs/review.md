@@ -27,8 +27,9 @@ the form's **actions** list: the data then leaves Jahia only once a person appro
 
 1. Deploy the bundle and enable **Formidable Review** on the site (Modules and extensions of the site).
 2. On the form, turn on **Approval before the CRM** (the mixin `fmdbrvmix:approvalActions`, a switch in the form's
-   editor; it creates the list **Actions on approval**) and add
-   the actions to the list **Actions on approval** in the content tree of the form. Keep **Save to JCR** in the
+   editor; it creates the list **Actions on approval**) and add the actions to that list: in the Page Builder, from the
+   zone **Actions on approval** under the form (its own **New** button, then the action type), or from the content
+   tree of the form. Keep **Save to JCR** in the
    **actions** list: without stored answers there is nothing to review. Publish the form: the review reads the form
    in the live workspace and refuses to approve an answer whose form is not published.
 3. Give the reviewers the permission. The module ships the permission `formidableReviewResults` (under *site-admin*,
@@ -50,6 +51,10 @@ answers *no* to everyone until then.
 
 ## The actions on approval
 
+- **Where they show.** In the Page Builder, a zone **Actions on approval** follows the form, under Formidable's own
+  zone of the actions on submission, with the same look: the actions in their run order, each one selectable to edit
+  it, the button that adds one, and a call-out when the list is empty. The zone exists in edit mode only; preview and
+  live render the form unchanged.
 - **Which actions.** Any form action installed on the server (the engine's e-mail actions, Create content, the CRM
   connectors, a custom one). They run in list order, with the stored values and files, **once** per answer; the first
   failure stops the list, and **Run the failed actions again** continues from there.

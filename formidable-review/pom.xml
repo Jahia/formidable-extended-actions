@@ -92,7 +92,10 @@
                 <extensions>true</extensions>
                 <configuration>
                     <instructions>
+                        <!-- The plugin's own imports first: without them the tag libraries of the JSP views are not
+                             imported and a view fails with "Unable to load tag handler class" -->
                         <Import-Package>
+                            ${jahia.plugin.projectPackageImport},
                             org.jahia.modules.formidable.engine.api,
                             org.jahia.modules.graphql.provider.dxm,
                             org.jahia.modules.graphql.provider.dxm.osgi.annotations,

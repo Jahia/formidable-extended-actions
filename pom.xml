@@ -9,7 +9,7 @@
     <!-- org.jahia.community.modules: an unsigned build starts on Jahia Enterprise (no Jahia-Signature needed). -->
     <groupId>org.jahia.community.modules</groupId>
     <artifactId>formidable-extended-actions</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1-SNAPSHOT</version>
     <name>Formidable Extended Actions</name>
     <packaging>pom</packaging>
     <description>Formidable Extended Actions - custom form actions for Formidable, shipped outside the core release as independent Jahia modules, one per action family: formidable-accounts (Create account, Sign in), formidable-content (Create content), formidable-redirect (Redirect), formidable-pdf (PDF copy), formidable-flight-check (Flight number check, a field action), formidable-drafts, formidable-offline, formidable-embed, formidable-confidential, formidable-cases and formidable-review (the form extensions: drafts, offline use, embedding, Sensitive switch, multi-party cases, review of answers before the CRM actions), formidable-salesforce, formidable-hubspot and formidable-efficy (the CRM connectors). Install only the families you use.</description>

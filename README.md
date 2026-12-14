@@ -107,5 +107,5 @@ credential never enters the repository.
 
 ## Status
 
-0.1.0, released on 14 December 2026. See [CHANGELOG.md](CHANGELOG.md). The Cypress specs under `tests/` are not wired to a runner yet (they rely
+0.1.1, in development (0.1.0 released on 14 December 2026). See [CHANGELOG.md](CHANGELOG.md). The Cypress specs under `tests/` are not wired to a runner yet (they rely
 on the Formidable test infrastructure): [tests/README.md](tests/README.md).

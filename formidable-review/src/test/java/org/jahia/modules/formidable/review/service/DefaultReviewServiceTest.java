@@ -480,4 +480,50 @@ class DefaultReviewServiceTest {
         verify(redirect, never()).execute(any(), any(), any(), any(), any());
         assertNotNull(run.message());
     }
+
+    @Test
+    void aBlockedActionOnOneAnswerDoesNotBlockAnotherAnswerOfTheSameStripe() throws Exception {
+        String other = sameStripeAs(ANSWER_ID);
+        when(answers.answer(any(), eq(SITE), eq(other))).thenReturn(answerNode);
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        doAnswer(i -> {
+            entered.countDown();
+            release.await();
+            return null;
+        }).when(invoker).invoke(any(), any(), any());
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<?> blocked = pool.submit(() -> service.decide(SITE, ANSWER_ID, "approved", null, request));
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            status.set(ReviewStatus.NEW);
+            java.util.concurrent.Future<?> free = pool.submit(() -> service.assign(SITE, other, "bob"));
+            free.get(3, java.util.concurrent.TimeUnit.SECONDS);
+            release.countDown();
+            blocked.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    private static String sameStripeAs(String id) {
+        int stripe = Math.floorMod(id.hashCode(), 64);
+        for (int n = 0; ; n++) {
+            String candidate = String.format("55555555-5555-5555-5555-%012d", n);
+            if (!candidate.equals(id) && Math.floorMod(candidate.hashCode(), 64) == stripe) {
+                return candidate;
+            }
+        }
+    }
+
+    @Test
+    void aRepositoryFailureWhileLoadingTheAnswerLeavesTheRunFinishedAsAnError() throws Exception {
+        when(answers.values(any(), org.mockito.ArgumentMatchers.anyInt())).thenThrow(new RepositoryException("boom"));
+        AnswerDetail detail = service.decide(SITE, ANSWER_ID, "approved", null, request);
+        assertEquals(ReviewStatus.APPROVED, status.get());
+        assertEquals(ActionOutcome.ERROR, runs.get(ACTION_ID).outcome());
+        assertEquals(ActionOutcome.ERROR, detail.actions().get(0).run().outcome());
+        verify(invoker, never()).invoke(any(), any(), any());
+    }
 }

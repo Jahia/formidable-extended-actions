@@ -38,6 +38,12 @@ const currentUsername = (): string | null => {
  * status filter, the answer opened beside them with Approve, Reject and Assign, and what the actions on approval did.
  * Every call goes through the host's Apollo client; the server checks the permission on each one.
  */
+const noticeOf = (result: unknown): string | null => {
+    const root = (result as {data?: {formidableReview?: Record<string, {notice?: string | null} | null>}} | null)?.data?.formidableReview;
+    const written = root ? Object.values(root)[0] : null;
+    return written?.notice ?? null;
+};
+
 export const ReviewDialog = ({siteKey, formId, formLabel, onClose}: ReviewDialogProps) => {
     const {t} = useTranslation('formidable-review');
     const language = uiContext().uilang || 'en';
@@ -47,6 +53,7 @@ export const ReviewDialog = ({siteKey, formId, formLabel, onClose}: ReviewDialog
     const [pageSize, setPageSize] = useState(25);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [panelError, setPanelError] = useState<string | null>(null);
+    const [writeNotice, setWriteNotice] = useState<string | null>(null);
 
     const list = useQuery(ANSWERS, {
         variables: {
@@ -76,8 +83,12 @@ export const ReviewDialog = ({siteKey, formId, formLabel, onClose}: ReviewDialog
     const formActions: ReviewAction[] = useMemo(() => approvalActions.data?.formidableReview?.approvalActions ?? [], [approvalActions.data]);
     const selected: Answer | null = useMemo(() => {
         const raw = detail.data?.formidableReview?.answer;
-        return raw && raw.id === selectedId ? toAnswer(raw) : null;
-    }, [detail.data, selectedId]);
+        if (!raw || raw.id !== selectedId) {
+            return null;
+        }
+        const answer = toAnswer(raw);
+        return writeNotice ? {...answer, notice: writeNotice} : answer;
+    }, [detail.data, selectedId, writeNotice]);
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -98,8 +109,10 @@ export const ReviewDialog = ({siteKey, formId, formLabel, onClose}: ReviewDialog
 
     const run = useCallback(async (call: () => Promise<unknown>) => {
         setPanelError(null);
+        setWriteNotice(null);
         try {
-            await call();
+            const result = await call();
+            setWriteNotice(noticeOf(result));
             await afterWrite();
         } catch (error) {
             setPanelError(errorMessage(error, t));
@@ -109,6 +122,7 @@ export const ReviewDialog = ({siteKey, formId, formLabel, onClose}: ReviewDialog
     const selectFilter = (next: Filter) => {
         setFilter(next);
         setCurrentPage(1);
+        setWriteNotice(null);
         setSelectedId(null);
     };
 
@@ -182,6 +196,7 @@ export const ReviewDialog = ({siteKey, formId, formLabel, onClose}: ReviewDialog
                                 pageSize={pageSize}
                                 onSelect={answer => {
                                     setPanelError(null);
+                                    setWriteNotice(null);
                                     setSelectedId(answer.id);
                                 }}
                                 onPageChange={setCurrentPage}
@@ -205,7 +220,10 @@ export const ReviewDialog = ({siteKey, formId, formLabel, onClose}: ReviewDialog
                             onAssign={assignee => run(() => assign({variables: {siteKey, answerId: selectedId, assignee}}))}
                             onDecide={(decision, notes) => run(() => decide({variables: {siteKey, answerId: selectedId, decision, notes}}))}
                             onRetry={() => run(() => retry({variables: {siteKey, answerId: selectedId}}))}
-                            onClose={() => setSelectedId(null)}
+                            onClose={() => {
+                                setWriteNotice(null);
+                                setSelectedId(null);
+                            }}
                         />
                     )}
                 </div>

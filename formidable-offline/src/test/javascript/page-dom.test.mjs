@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {IDBObjectStore} from 'fake-indexeddb';
-import {plain, FORM_ID, OWNER_A, OWNER_B, answer, openPage, seedDb, readDb, type, values, submit, respond, itemTexts, SUBMIT, HANG} from './dom.mjs';
+import {plain, FORM_ID, OWNER_A, OWNER_B, TAB_KEY, answer, openPage, seedDb, readDb, type, values, submit, respond, itemTexts, SUBMIT, HANG} from './dom.mjs';
 
 const ITEM = {owner: OWNER_A, entries: [['email', 'a@example.invalid'], ['notes', 'kept answer']]};
 const WORKING = {owner: OWNER_A, entries: [['email', 'working@example.invalid']]};
@@ -24,7 +24,7 @@ for (const [label, reply] of [['a 429 from the endpoint budget', {status: 429, j
 }
 
 test('a failed request (the network is down) falls back to the last owner this browser saw', async () => {
-  const page = await openPage({fetchAnswer: () => new Error('Failed to fetch'), seed: seedA});
+  const page = await openPage({fetchAnswer: () => new Error('Failed to fetch'), seed: seedA, tabOwner: OWNER_A});
   assert.equal(values(page).email, 'working@example.invalid');
   assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 1);
 });
@@ -49,7 +49,7 @@ function fastClock(page) {
 }
 
 test('a server that never answers: after the wait the page is unreachable, works from memory, and keeps what is sent', async () => {
-  const page = await openPage({fetchAnswer: () => HANG, seed: seedA, setup: fastClock});
+  const page = await openPage({fetchAnswer: () => HANG, seed: seedA, setup: fastClock, tabOwner: OWNER_A});
   await page.settle(150);
   assert.equal(values(page).email, 'working@example.invalid', 'the working copy is back');
   assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 1);
@@ -65,7 +65,7 @@ test('a server that never answers: after the wait the page is unreachable, works
 
 test('an unreachable server is asked again now and then, and the page comes back when it answers', async () => {
   let up = false;
-  const page = await openPage({fetchAnswer: () => (up ? signedInA() : HANG), seed: seedA, setup: fastClock});
+  const page = await openPage({fetchAnswer: () => (up ? signedInA() : HANG), seed: seedA, setup: fastClock, tabOwner: OWNER_A});
   await page.settle(150);
   assert.equal(page.requests.length, 1);
   page.tickConnection();
@@ -82,6 +82,37 @@ test('an unreachable server is asked again now and then, and the page comes back
   page.tickConnection();
   await page.settle(100);
   assert.equal(page.requests.length, 2, 'the change is acted on once');
+});
+
+// ---- a shared browser: the server is silent and the person at the keyboard may not be the one who left the data --------------
+for (const [label, reply, setup] of [['hangs', () => HANG, fastClock], ['fails', () => new Error('Failed to fetch'), undefined]]) {
+  test(`a server that ${label}, in a tab that never confirmed the owner: nothing is restored, listed or queued`, async () => {
+    const page = await openPage({fetchAnswer: reply, seed: seedA, setup});
+    await page.settle(150);
+    assert.equal(values(page).email, '', 'the last owner\'s working copy is not put in the form');
+    assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 0, 'their waiting answers are not listed');
+    assert.equal(page.document.querySelector('.fmdboff-status').textContent, 'UNREACHABLE-TAB', 'the dedicated status is shown');
+    type(page, 'email', 'b@example.invalid');
+    await page.settle(1200);
+    assert.equal((await readDb(page.window, 'working'))[0].entries[0][1], 'working@example.invalid', 'what B types is not saved under the last owner');
+    const {finished} = submit(page);
+    await page.settle(200);
+    assert.equal(page.xhrs.length, 1, 'the submit goes to the server, it is not queued as the last owner\'s');
+    assert.deepEqual(finished, []);
+    assert.equal((await readDb(page.window, 'queue')).length, 1);
+  });
+}
+
+test('a tab that confirmed an owner from a server answer remembers it for the tab only (sessionStorage)', async () => {
+  const page = await openPage({fetchAnswer: signedInA, seed: seedA});
+  assert.equal(page.window.sessionStorage.getItem(TAB_KEY), OWNER_A);
+});
+
+test('a tab that confirmed a different owner than the stored one restores nothing when the server then goes silent', async () => {
+  const page = await openPage({fetchAnswer: () => HANG, seed: seedA, setup: fastClock, tabOwner: OWNER_B});
+  await page.settle(150);
+  assert.equal(values(page).email, '');
+  assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 0);
 });
 
 // ---- coming back online without being told (Firefox on a desktop can switch navigator.onLine and fire nothing) -----------------
@@ -493,6 +524,116 @@ test('an answer held by another tab cannot be loaded here', async () => {
   assert.equal(page.document.querySelector('.fmdboff-live').textContent, 'LOCKED');
 });
 
+// ---- two tabs: a row drawn in this tab may be gone or changed by the time Load is clicked -------------------------------------
+test('Load refuses an answer another tab deleted after this tab drew the list', async () => {
+  const page = await openPage({fetchAnswer: signedInA, seed: (w) => seedDb(w, {owner: OWNER_A, queue: [ITEM]})});
+  const id = (await readDb(page.window, 'queue'))[0].id;
+  await new Promise((resolve) => {
+    const open = page.window.indexedDB.open('fmdboff', 1);
+    open.onsuccess = () => { const tx = open.result.transaction('queue', 'readwrite'); tx.objectStore('queue').delete(id); tx.oncomplete = () => { open.result.close(); resolve(); }; };
+  });
+  page.document.querySelector('.fmdboff-send').click();
+  await page.settle(300);
+  assert.equal(values(page).notes, '', 'the deleted answer is not put back in the form');
+  assert.equal(page.document.querySelector('.fmdboff-live').textContent, 'LOCKED');
+});
+
+test('Load refuses an answer another tab changed (sent, refused) after this tab drew the list', async () => {
+  const page = await openPage({fetchAnswer: signedInA, seed: (w) => seedDb(w, {owner: OWNER_A, queue: [ITEM]})});
+  const id = (await readDb(page.window, 'queue'))[0].id;
+  await new Promise((resolve) => {
+    const open = page.window.indexedDB.open('fmdboff', 1);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('queue', 'readwrite');
+      tx.objectStore('queue').put({...ITEM, id, formId: FORM_ID, createdAt: Date.now(), state: 'partial', message: ''});
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+    };
+  });
+  page.document.querySelector('.fmdboff-send').click();
+  await page.settle(300);
+  assert.equal(values(page).notes, '');
+  assert.equal(page.document.querySelector('.fmdboff-live').textContent, 'LOCKED');
+  assert.equal(page.confirms.length, 0, 'asked nothing about a state that is no longer the one shown');
+});
+
+test('the lock of a loaded answer is released after the delete commits, not before', async () => {
+  const events = [];
+  const deleteOf = IDBObjectStore.prototype.delete;
+  IDBObjectStore.prototype.delete = function (key) {
+    events.push('delete');
+    return deleteOf.call(this, key);
+  };
+  try {
+    const page = await openPage({fetchAnswer: signedInA, seed: (w) => seedDb(w, {owner: OWNER_A, queue: [ITEM]})});
+    Object.defineProperty(page.window.navigator, 'locks', {configurable: true, value: {request: (name, options, callback) => {
+      const held = callback({name});
+      held.then(() => events.push('released'));
+      return held;
+    }}});
+    page.document.querySelector('.fmdboff-send').click();
+    await page.settle(300);
+    events.length = 0;
+    submit(page);
+    respond(page, 200, '{"success":true}');
+    await page.settle(300);
+    assert.deepEqual(events, ['delete', 'released']);
+    assert.equal((await readDb(page.window, 'queue')).length, 0);
+  } finally {
+    IDBObjectStore.prototype.delete = deleteOf;
+  }
+});
+
+// a BroadcastChannel that reaches the other channels of the same name
+function withChannels(page) {
+  page.channels = [];
+  page.posted = [];
+  page.window.BroadcastChannel = class {
+    constructor(name) { this.name = name; this.onmessage = null; page.channels.push(this); }
+    postMessage(data) { page.posted.push({name: this.name, data}); }
+    close() {}
+  };
+}
+
+test('a delete, a delete-all and a real send tell the other tabs to draw the list again', async () => {
+  const page = await openPage({fetchAnswer: signedInA, seed: (w) => seedDb(w, {owner: OWNER_A, queue: [ITEM, {...ITEM}, {...ITEM}]}), setup: withChannels});
+  assert.equal(page.channels[0].name, 'fmdboff');
+  page.document.querySelector('.fmdboff-discard').click();
+  await page.settle(200);
+  assert.equal(page.posted.length, 1, 'delete');
+  page.document.querySelector('.fmdboff-send').click();
+  await page.settle(300);
+  submit(page);
+  respond(page, 200, '{"success":true}');
+  await page.settle(300);
+  assert.equal(page.posted.length, 2, 'send');
+  page.document.querySelector('.fmdboff-clear').click();
+  await page.settle(300);
+  assert.equal(page.posted.length, 3, 'delete-all');
+});
+
+test('a message from another tab draws the list again', async () => {
+  const page = await openPage({fetchAnswer: signedInA, seed: (w) => seedDb(w, {owner: OWNER_A, queue: [ITEM]}), setup: withChannels});
+  assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 1);
+  await new Promise((resolve) => {
+    const open = page.window.indexedDB.open('fmdboff', 1);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('queue', 'readwrite');
+      tx.objectStore('queue').put({...ITEM, formId: FORM_ID, createdAt: Date.now(), state: 'waiting', message: ''});
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+    };
+  });
+  page.channels[0].onmessage({data: {}});
+  await page.settle(200);
+  assert.equal(page.document.querySelectorAll('.fmdboff-item').length, 2);
+});
+
+test('a browser with no BroadcastChannel still works', async () => {
+  const page = await openPage({fetchAnswer: signedInA, seed: (w) => seedDb(w, {owner: OWNER_A, queue: [ITEM]})});
+  page.document.querySelector('.fmdboff-discard').click();
+  await page.settle(200);
+  assert.equal((await readDb(page.window, 'queue')).length, 0);
+});
+
 // ---- sign-out -------------------------------------------------------------------------------------------------------------------
 test('signing out through a link of the page purges the device after a confirmation', async () => {
   const page = await openPage({fetchAnswer: signedInA, seed: seedA});
@@ -505,6 +646,43 @@ test('signing out through a link of the page purges the device after a confirmat
   assert.equal((await readDb(page.window, 'queue')).length, 0);
   assert.equal((await readDb(page.window, 'meta')).length, 0);
   assert.equal(page.logs.navigations.length, 1, 'then the person reaches the sign-out address');
+});
+
+test('sign-out asks the worker to purge without waiting for the IndexedDB cleanup', async () => {
+  const deleteOf = IDBObjectStore.prototype.delete;
+  let purgedWhenDeleting = null;
+  let page = null;
+  IDBObjectStore.prototype.delete = function (key) {
+    if (purgedWhenDeleting === null && page) purgedWhenDeleting = page.worker.some((message) => message.type === 'purge');
+    return deleteOf.call(this, key);
+  };
+  try {
+    page = await openPage({fetchAnswer: signedInA, seed: seedA});
+    const link = page.document.createElement('a');
+    link.href = '/cms/logout';
+    page.document.body.appendChild(link);
+    link.click();
+    await page.settle(500);
+    assert.equal(purgedWhenDeleting, true, 'the purge message went out before the first delete of the cleanup');
+    assert.equal((await readDb(page.window, 'queue')).length, 0);
+  } finally {
+    IDBObjectStore.prototype.delete = deleteOf;
+  }
+});
+
+test('a sign-out with no owner known to the page still purges what the device holds for the stored owner', async () => {
+  const page = await openPage({fetchAnswer: () => ({status: 429, json: {error: 'rate-limit'}}), seed: seedA});
+  assert.equal(page.document.querySelector('.fmdboff-status').textContent, 'OWNER-UNKNOWN');
+  const link = page.document.createElement('a');
+  link.href = '/cms/logout';
+  page.document.body.appendChild(link);
+  link.click();
+  await page.settle(600);
+  assert.equal((await readDb(page.window, 'queue')).length, 0, 'the stored owner\'s answers are deleted');
+  assert.equal((await readDb(page.window, 'working')).length, 0);
+  assert.equal((await readDb(page.window, 'meta')).length, 0);
+  assert.ok(page.worker.some((message) => message.type === 'purge'), 'the cached pages are purged');
+  assert.equal(page.logs.navigations.length, 1);
 });
 
 test('a worker that never answers cannot keep the person from signing out', async () => {

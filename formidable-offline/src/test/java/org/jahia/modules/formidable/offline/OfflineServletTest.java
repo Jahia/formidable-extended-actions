@@ -12,6 +12,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.reflect.Proxy;
 import java.time.Clock;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -140,6 +141,25 @@ class OfflineServletTest {
         OfflineServlet servlet = servlet(true, one);
         assertEquals(400, post(servlet, "XMLHttpRequest", "application/json", "{\"op\":\"owner\",\"formId\":\"x\"}").status);
         assertEquals(429, post(servlet, "XMLHttpRequest", "application/json", "{\"op\":\"owner\",\"formId\":\"x\"}").status);
+    }
+
+    @Test
+    void theBudgetIsCheckedBeforeTheBodyIsRead() {
+        OfflineService one = new OfflineService(Clock.systemUTC());
+        one.apply(config(1));
+        OfflineServlet servlet = servlet(true, one);
+        String oversize = "{\"op\":\"owner\",\"x\":\"" + "a".repeat(5000) + "\"}";
+        assertEquals(413, post(servlet, "XMLHttpRequest", "application/json", oversize).status);
+        assertEquals(429, post(servlet, "XMLHttpRequest", "application/json", oversize).status, "over its budget: refused 429 before the 413");
+    }
+
+    @Test
+    void withNoLanguageTheFormIsReadInTheLanguageOfItsSite() {
+        assertEquals(Locale.ENGLISH, OfflineServlet.fallbackLocale(null));
+        assertEquals(Locale.ENGLISH, OfflineServlet.fallbackLocale(""));
+        assertEquals(Locale.ENGLISH, OfflineServlet.fallbackLocale("../x"));
+        assertEquals("fr", OfflineServlet.fallbackLocale("fr").toString());
+        assertEquals("zh_CN", OfflineServlet.fallbackLocale("zh_CN").toString());
     }
 
     @Test

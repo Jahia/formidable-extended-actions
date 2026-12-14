@@ -40,6 +40,10 @@
   var NETWORK_TIMEOUT = 6000;
   var SILENT_FOR = 60000;
   var BOUNDED_WAIT = 1500;
+  // How long after the page last confirmed the owner from a real server answer the kept page may stand in for a server that
+  // is silent or refusing while the device says it is online. 30 minutes is Jahia's default session length: past it the
+  // person may have left and another one signed in, and the kept page and answers are the first person's.
+  var OWNER_FRESH_FOR = 30 * 60 * 1000;
   var BATCH = 6;
   var RUNTIME_DESTINATIONS = {script: 1, style: 1, font: 1};
   // beginning of the path, after the context path: back office and its frames, every API, the submit endpoint
@@ -112,6 +116,11 @@
     return typeof storedAt === "number" && storedAt > 0 && now - storedAt <= retentionDays * DAY;
   }
 
+  // Whether the owner was confirmed by the server recently enough (confirmedAt, in ms) to be taken for the person at the keyboard.
+  function isOwnerFresh(confirmedAt, now) {
+    return typeof confirmedAt === "number" && confirmedAt > 0 && now >= confirmedAt && now - confirmedAt <= OWNER_FRESH_FOR;
+  }
+
   function isRuntimeDestination(destination) {
     return RUNTIME_DESTINATIONS[destination] === 1;
   }
@@ -131,7 +140,7 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {cacheNameOf: cacheNameOf, isOwner: isOwner, isCacheableUrl: isCacheableUrl, isFresh: isFresh,
       isRuntimeDestination: isRuntimeDestination, overflow: overflow, isScopePath: isScopePath, withoutQuery: withoutQuery,
-      isNoStore: isNoStore, VERSION: VERSION};
+      isNoStore: isNoStore, isOwnerFresh: isOwnerFresh, OWNER_FRESH_FOR: OWNER_FRESH_FOR, VERSION: VERSION};
   }
   if (typeof scope.addEventListener !== "function" || typeof scope.caches === "undefined") {
     return;
@@ -251,6 +260,7 @@
     }
     var state = {
       owner: data.owner,
+      confirmedAt: Date.now(),
       context: typeof data.context === "string" && /^(\/[A-Za-z0-9._~-]+)*$/.test(data.context) ? data.context : "",
       never: sessionPaths(data.never),
       retentionDays: Math.max(1, Math.min(365, Number(data.retentionDays) || 14)),
@@ -367,8 +377,18 @@
   }
 
   // The network first. The kept copy answers when the network fails or the device is offline, and, once the network has been
-  // silent for NETWORK_TIMEOUT, only when there is one: with none the worker keeps waiting for the network. While the network
+  // silent for NETWORK_TIMEOUT, only when there is one: with none the worker keeps waiting for the network. On a device that
+  // says it is online, a kept page answers a navigation only for an owner confirmed within OWNER_FRESH_FOR (mayServeKept). While the network
   // is silent a kept script, style or font answers at once (a page is still asked of the network first).
+  // A kept page may answer a navigation on a server that does not answer, or refuses, only when the owner was confirmed
+  // recently (a device that says it is offline is another matter: networkFirst serves the copy before getting here).
+  function mayServeKept(request, state) {
+    if (request.mode !== "navigate" || (scope.navigator && scope.navigator.onLine === false)) {
+      return true;
+    }
+    return isOwnerFresh(state.confirmedAt, Date.now());
+  }
+
   function networkFirst(request, state, runtime) {
     if (scope.navigator && scope.navigator.onLine === false) {
       return cachedCopy(request, state).then(function (hit) {
@@ -393,7 +413,7 @@
       }
       timer = setTimeout(function () {
         cachedCopy(request, state).then(function (hit) {
-          if (hit && !settled) {
+          if (hit && !settled && mayServeKept(request, state)) {
             silentUntil = Date.now() + SILENT_FOR;
             done(resolve, hit);
             call.abort();
@@ -406,7 +426,8 @@
         return copy ? keepRuntime(request, state, copy) : null;
       }, function (error) {
         return cachedCopy(request, state).then(function (hit) {
-          done(hit ? resolve : reject, hit || error);
+          var serve = hit && mayServeKept(request, state);
+          done(serve ? resolve : reject, serve ? hit : error);
         });
       });
     });

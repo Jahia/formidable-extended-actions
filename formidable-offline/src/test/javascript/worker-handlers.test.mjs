@@ -283,6 +283,78 @@ test('a stale copy is not served after a timeout either', async () => {
   assert.equal(await (await out.responded).text(), 'fresh');
 });
 
+// ---- a kept page is served on a silent or failing server only for an owner confirmed online within 30 minutes ----------------
+const MINUTE = 60_000;
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+async function setConfirmedAt(world, confirmedAt) {
+  const state = await world.state();
+  if (confirmedAt === undefined) delete state.confirmedAt; else state.confirmedAt = confirmedAt;
+  const meta = await world.caches.open('fmdboff-meta');
+  await meta.put(ORIGIN + '/__fmdboff/state', new Response(JSON.stringify(state), {headers: {'Content-Type': 'application/json'}}));
+}
+
+test('an owner message records when the owner was confirmed', async () => {
+  const world = boot();
+  const before = Date.now();
+  await own(world);
+  const at = (await world.state()).confirmedAt;
+  assert.ok(at >= before && at <= Date.now(), 'confirmedAt is now');
+});
+
+for (const [label, confirmedAt] of [['an owner confirmed 31 minutes ago', () => Date.now() - 31 * MINUTE], ['an owner with no confirmedAt', () => undefined]]) {
+  test(`a silent server: the kept page of ${label} is not served, the navigation keeps waiting`, async () => {
+    let release;
+    const world = boot({fetchImpl: () => new Promise((resolve) => { release = resolve; })});
+    await own(world);
+    await setConfirmedAt(world, confirmedAt());
+    await (await world.caches.open('fmdboff-' + OWNER)).put(ORIGIN + PAGE, stamped('A page', Date.now()));
+    const out = world.fire(nav(PAGE));
+    let settled = false;
+    out.responded.then(() => { settled = true; }, () => { settled = true; });
+    await tick();
+    world.fireTimers();
+    await tick();
+    assert.equal(settled, false, 'A page is not served to whoever is at the keyboard now');
+    release(basic('network page'));
+    assert.equal(await (await out.responded).text(), 'network page');
+  });
+
+  test(`a refused fetch: the kept page of ${label} is not served, the failure stands`, async () => {
+    const world = boot({fetchImpl: () => Promise.reject(new TypeError('refused'))});
+    await own(world);
+    await setConfirmedAt(world, confirmedAt());
+    await (await world.caches.open('fmdboff-' + OWNER)).put(ORIGIN + PAGE, stamped('A page', Date.now()));
+    await assert.rejects(world.fire(nav(PAGE)).responded, /refused/);
+  });
+}
+
+test('a silent server: the kept page of an owner confirmed 5 minutes ago is served', async () => {
+  const world = boot({fetchImpl: () => new Promise(() => {})});
+  await own(world);
+  await setConfirmedAt(world, Date.now() - 5 * MINUTE);
+  await (await world.caches.open('fmdboff-' + OWNER)).put(ORIGIN + PAGE, stamped('kept page', Date.now()));
+  const out = world.fire(nav(PAGE));
+  await tick();
+  world.fireTimers();
+  assert.equal(await (await out.responded).text(), 'kept page');
+});
+
+test('a refused fetch: the kept page of an owner confirmed 5 minutes ago is served', async () => {
+  const world = boot({fetchImpl: () => Promise.reject(new TypeError('refused'))});
+  await own(world);
+  await setConfirmedAt(world, Date.now() - 5 * MINUTE);
+  await (await world.caches.open('fmdboff-' + OWNER)).put(ORIGIN + PAGE, stamped('kept page', Date.now()));
+  assert.equal(await (await world.fire(nav(PAGE)).responded).text(), 'kept page');
+});
+
+test('a device that is offline serves the kept page whatever the age of the confirmation', async () => {
+  const world = boot({online: false});
+  await own(world);
+  await setConfirmedAt(world, Date.now() - 3 * DAY);
+  await (await world.caches.open('fmdboff-' + OWNER)).put(ORIGIN + PAGE, stamped('kept page', Date.now()));
+  assert.equal(await (await world.fire(nav(PAGE)).responded).text(), 'kept page');
+});
+
 // ---- a server that stops answering (a paused server, a weak network: navigator.onLine stays true) -------------------------
 // a network that never answers, and records what was aborted
 function hangingNetwork() {
@@ -293,7 +365,6 @@ function hangingNetwork() {
   });
   return net;
 }
-const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 const KEPT_JS = '/modules/x/a.js';
 
 async function silentWorld(net) {

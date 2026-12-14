@@ -141,12 +141,12 @@ public class OfflineServlet extends HttpServlet {
         if (offline.settings().requestsPerMinute() <= 0) {
             throw new Refusal(HttpServletResponse.SC_NOT_FOUND, "off", "requestsPerMinute is 0");
         }
+        if (!offline.allowCall(req.getRemoteAddr())) {
+            throw new Refusal(TOO_MANY, "rate-limit", "address over its per-minute budget");
+        }
         JSONObject body = body(req);
         if (!"owner".equals(body.optString("op", ""))) {
             throw new Refusal(HttpServletResponse.SC_BAD_REQUEST, INVALID, "unknown op");
-        }
-        if (!offline.allowCall(req.getRemoteAddr())) {
-            throw new Refusal(TOO_MANY, "rate-limit", "address over its per-minute budget");
         }
         JCRNodeWrapper form = form(body.optString("formId", ""), localeOf(body.optString("lang", ""), null));
         JahiaUser user = JCRSessionFactory.getInstance().getCurrentUser();
@@ -181,8 +181,25 @@ public class OfflineServlet extends HttpServlet {
             throw new Refusal(HttpServletResponse.SC_BAD_REQUEST, INVALID, "formId is not a UUID");
         }
         JCRNodeWrapper form = read(formId, requested == null ? Locale.ENGLISH : requested);
+        if (requested == null) {
+            Locale siteDefault = fallbackLocale(form.getResolveSite().getDefaultLanguage());
+            if (!Locale.ENGLISH.equals(siteDefault)) {
+                form = read(formId, siteDefault);
+            }
+        }
         verify(form, form.getResolveSite().getInstalledModulesWithAllDependencies().contains(MODULE));
         return form;
+    }
+
+    /**
+     * The language to read a form in when the request names none: the default language of the form's site.
+     *
+     * @param siteDefaultLanguage the site's default language code, may be {@code null}
+     * @return its locale, or English when the site names none or the code is not a language code
+     */
+    static Locale fallbackLocale(String siteDefaultLanguage) {
+        return siteDefaultLanguage != null && LANG.matcher(siteDefaultLanguage).matches()
+                ? LanguageCodeConverters.languageCodeToLocale(siteDefaultLanguage) : Locale.ENGLISH;
     }
 
     /** A form the caller can read is a form of this module only when it is a form, has the mixin and the site enables the module. */

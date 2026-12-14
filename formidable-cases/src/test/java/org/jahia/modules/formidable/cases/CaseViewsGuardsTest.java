@@ -34,6 +34,12 @@ class CaseViewsGuardsTest {
     }
 
     @Test
+    void theApplicantDoesNotSeeTheirCaseWaitingForAnApprovalWhateverTheStepFlag() {
+        StepConfig unflagged = new StepConfig("loan", "LN", 2, "managers", "operations", "p", false, true, false, false, "", "");
+        assertFalse(CaseViews.caseIsOpenFor(caseAt("loan", CaseStatus.WAITING_APPROVAL, 2, "managers", "boss"), unflagged, manager));
+    }
+
+    @Test
     void theCaseMustBeOpenAtThisStepForThisGroup() {
         assertTrue(CaseViews.caseIsOpenFor(caseAt("loan", CaseStatus.WAITING_APPROVAL, 2, "managers", "alice"), approval, manager));
         assertFalse(CaseViews.caseIsOpenFor(null, approval, manager), "no such case");
@@ -52,7 +58,9 @@ class CaseViewsGuardsTest {
         CaseRecord own = caseAt("loan", CaseStatus.WAITING_APPROVAL, 2, "managers", "boss");
         assertFalse(CaseViews.caseIsOpenFor(own, approval, manager));
         StepConfig plain = new StepConfig("loan", "LN", 2, "managers", "operations", "p", false, true, false, false, "", "");
-        assertTrue(CaseViews.caseIsOpenFor(own, plain, manager), "only an approval excludes the applicant");
+        assertFalse(CaseViews.caseIsOpenFor(own, plain, manager), "a case waiting for an approval excludes its applicant");
+        CaseRecord working = caseAt("loan", CaseStatus.IN_PROGRESS, 2, "managers", "boss");
+        assertTrue(CaseViews.caseIsOpenFor(working, plain, manager), "a plain step does not exclude the applicant");
     }
 
     @Test

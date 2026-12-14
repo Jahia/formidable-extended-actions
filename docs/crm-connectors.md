@@ -177,7 +177,7 @@ mvn clean install                       # the five modules
 mvn clean install -pl formidable-hubspot   # one of them
 ```
 
-One jar per module, `formidable-<crm>/target/formidable-<crm>-0.1.0-SNAPSHOT.jar` (group `org.jahia.community.modules`, no signature
+One jar per module, `formidable-<crm>/target/formidable-<crm>-<version>.jar` (group `org.jahia.community.modules`, no signature
 needed on Jahia Enterprise). Deploy the one you use with the provisioning API or the module manager, enable the module on the site, then reload
 the jContent tab (the editor bundle is federated at page load).
 

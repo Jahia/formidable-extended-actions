@@ -85,7 +85,8 @@ Groups are Jahia groups (site or global); a user is a member through nesting too
 * The per-user limit on new cases counts a case once it is created, per JVM: parallel requests of one user can overshoot
   it slightly, and on a cluster each node counts for itself.
 * Step order is by the position number; skipping a step is not supported; a rejected case cannot be reopened.
-* The Case step action must be the first action of its form (see the set-up: earlier actions have already run when it refuses).
+* The Case step action must be the first action of its form (see the set-up: earlier actions have already run when it refuses). It must also come first so the case is saved before later actions run: when a later action fails, the case
+  already exists and a resubmission creates a second case.
 * A group name means the global group of that name when there is one, else the site's group; membership, the waiting list
   and the mails all use that one group.
 * Texts: `formidable-cases{,_fr,_pt}.properties`.

@@ -24,10 +24,16 @@ answer typed online. The module never submits for the person. No change to the F
 | Passwords (any password input), fields marked **Sensitive**, hidden inputs | **never kept**: the person types them again when they submit | |
 
 A server that **stops answering** while the device still says it is online (a weak or captive network, a server that hangs)
-is handled as offline. The page opens from the kept copy after about 6 seconds; once one request of the page went that way,
+is handled as offline, **but only for a person who was confirmed online in the last 30 minutes** (the default length of a Jahia
+session). The page opens from the kept copy after about 6 seconds when the server last confirmed the signed-in person less
+than 30 minutes ago; later than that, the page keeps waiting for the server (or shows the browser's error when it refuses),
+because the person at the keyboard may no longer be the one who left the copy. A device that reports itself offline is not
+concerned: it always opens the kept copy. Once one request of the page went that way,
 the worker answers the page's other kept files at once and gives up after 1.5 seconds on what it does not keep (such as the
 CSRF script), instead of letting it block the page. The page waits 5 seconds for the server to say who is signed in, then
-works offline (the status line says so, Submit queues the answer) and asks the server again every 15 seconds.
+works offline (the status line says so, Submit queues the answer) and asks the server again every 15 seconds. It restores the
+working copy and queues the answer **only in a tab that itself saw the server confirm that person** (kept for the tab in
+`sessionStorage`); a tab opened since, or in a browser another person now uses, shows the status line and nothing more.
 
 ## Set-up
 
@@ -82,7 +88,9 @@ ends with a slash (`/en/home/`) cannot have a worker of its own: it keeps its wo
     before sending it again" and asks an explicit confirmation before it can be loaded again, because an action (an e-mail, a
     CRM record) may already have happened;
   * server unreachable, or an answer that is not the engine's JSON (a hotel Wi-Fi login page answers 200): the answer stays.
-* A loaded answer is held by a lock of the browser (`navigator.locks`), so two tabs never open the same answer. An answer
+* A loaded answer is held by a lock of the browser (`navigator.locks`), so two tabs never open the same answer. Load reads the
+  answer again once it holds the lock and refuses it when another tab sent, deleted or changed it; the lock is given back only
+  once the deletion or the new state is stored, and the other tabs redraw their list (`BroadcastChannel`). An answer
   older than the retention is neither listed nor loaded, offline as well as online.
 * Texts come from `formidable-offline{,_fr,_pt}.properties` (keys `fmdboff.*`), English for any other language.
 
@@ -131,6 +139,11 @@ of network silence **only if there is a fresh copy**; with none the worker keeps
   working copy and the list of their waiting answers (dates and counts, never values in the list). They cannot load, delete or
   send anything (that needs the server to confirm the owner), but the page restores the working copy into the form. This is
   inherent to offline use and is why shared devices need `clearOnSignOut` and a sign-out.
+* **A server that does not answer while the device is online is not offline.** There the module cannot tell either, so it
+  serves the kept page only when the worker saw the owner confirmed by the server within the last **30 minutes** (a person who
+  left a shared browser without signing out, and another who signs in and meets a hung server, get nothing of the first), and the
+  page restores the working copy and queues an answer only in a tab that confirmed the owner itself. After 30 minutes the person
+  must wait for the server.
 * **Sign-out purge is best effort.** It runs when the person clicks a link **on this page** whose address is the configured
   sign-out path (`logoutPath`); it asks to confirm when answers wait, deletes the owner's data and the cached pages, and then
   always goes on to the sign-out address, even if the worker does not answer (the wait is bounded). A sign-out made elsewhere
@@ -196,7 +209,7 @@ proxy, let the container read `X-Forwarded-For` (Tomcat `RemoteIpValve`), or eve
   module disabled, escaping) and the form-field walk (steps, fieldsets, the Sensitive switch).
 * **Scripts:** `node --test` runs, in the same build, the page script in jsdom with a fake IndexedDB and a fake worker (the
   owner endpoint answering 429 or 404 or a page, a failed request, a server that never answers, offline, queueing, loading, settling, sign-out, the XHR
-  wrapper and the events it holds back) and the worker in a fake scope (messages, tidy, the scope check, the network timeout, a network that went silent).
+  wrapper and the events it holds back) and the worker in a fake scope (messages, tidy, the scope check, the network timeout, a network that went silent, the 30-minute rule, a row changed by another tab).
   They need Node 22 and Yarn 4 (`yarn install` in the build fetches jsdom and fake-indexeddb as dev dependencies).
 * **No Cypress spec** ships with the module: the repository's `tests/` folder is reference material that is not wired to a
   runner yet.
@@ -235,6 +248,7 @@ What differs between engines, and what the module does about it:
 | "Could not check who is signed in" | the server answered something else than its own answer (the budget `requestsPerMinute` used up, a proxy page): nothing of the device is shown until it answers |
 | The offline reload shows the browser's error page | the page was never opened online signed in, the cache is older than `retentionDays`, the address ends with a slash, or the site is on plain HTTP |
 | The worker is not registered | HTTPS is required, except on `localhost` |
-| "You are offline" while the device is online | the server did not answer within 5 seconds; the page asks again every 15 seconds and offers **Load** once it answers |
+| "You are offline" while the device is online | the server did not answer within 5 seconds; the page asks again every 15 seconds and offers **Load** once it answers. In a tab that did not itself see the server confirm who is signed in, the answers are not restored and Submit is not queued |
+| The page does not open from the device while the server hangs | the person was last confirmed by the server more than 30 minutes ago (the kept page is served only within 30 minutes for a hung or refusing server); wait for the server, or open the page once online |
 | An answer says "Sign in as the person who saved it" | another person is signed in on this browser now; sign out and sign in as the person who saved it |
 | **Load** says the answer is open in another tab | close that tab, or use it |

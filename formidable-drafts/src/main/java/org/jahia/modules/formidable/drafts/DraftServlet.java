@@ -64,7 +64,9 @@ import java.util.regex.Pattern;
  * <h2>The e-mailed resume link</h2>
  * Built from the operator's {@code resumeLinkOrigin} only, never from a request header: a non-browser client sets
  * {@code Host}, {@code X-Forwarded-Host} and {@code Origin} to anything, so a link built from them would be a phishing
- * relay. While the origin is empty the {@code mail} op is refused (404 {@code off}). The page path the browser sends is
+ * relay. The setting may list one origin per site host; the one whose host is the request's server name is used (the
+ * server name {@link PageResolver} resolves the page with). While the origin is empty, or none has the request's host,
+ * the {@code mail} op is refused (404 {@code off}). The page path the browser sends is
  * used only when {@link PageResolver} finds it to be a live page of the form's site that holds or references the form.
  *
  * <h2>The guest token is rotated</h2>
@@ -148,11 +150,11 @@ public class DraftServlet extends HttpServlet {
     }
 
     /** What the caller is: a signed-in user (with the key of the user) or a guest. */
-    private record Caller(boolean guest, String userKey) {
+    record Caller(boolean guest, String userKey) {
     }
 
     /** The form a request is about, as the caller's live session reads it. */
-    private record Target(String formId, String siteKey, boolean server, boolean guests, Set<String> fields) {
+    record Target(String formId, String siteKey, boolean server, boolean guests, Set<String> fields) {
     }
 
     @Override
@@ -207,7 +209,7 @@ public class DraftServlet extends HttpServlet {
             throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "server drafts are off on this form");
         }
         return switch (op) {
-            case "load" -> load(body, caller, target, settings);
+            case "load" -> load(req, body, caller, target, settings);
             case "save" -> save(req, body, caller, target, settings);
             case "delete" -> delete(body, caller, target);
             case "mail" -> mail(req, body, caller, target, settings);
@@ -215,12 +217,13 @@ public class DraftServlet extends HttpServlet {
         };
     }
 
-    private JSONObject load(JSONObject body, Caller caller, Target target, DraftSettings settings) throws RepositoryException {
+    private JSONObject load(HttpServletRequest req, JSONObject body, Caller caller, Target target, DraftSettings settings) throws RepositoryException {
         JSONObject out = new JSONObject().put(SIGNED_IN, !caller.guest())
                 .put("owner", ownerOf(caller))
                 .put("canSave", target.server() && (!caller.guest() || target.guests()))
                 // read at each load, not at render: the page HTML is cached and the operator may set the origin later
-                .put("email", settings.emailEnabled())
+                .put("email", settings.emailEnabled()
+                        && ResumeLink.originFor(settings.resumeLinkOrigin(), req.getServerName()).isPresent())
                 .put("retentionDays", settings.retentionDays());
         Optional<String> key = target.server() ? keyOf(caller, target, body.optString(TOKEN, ""), false) : Optional.empty();
         if (key.isPresent()) {
@@ -293,7 +296,7 @@ public class DraftServlet extends HttpServlet {
         if (!service.get().allowNewGuestDraft(req.getRemoteAddr())) {
             throw new Refusal(TOO_MANY, RATE_LIMIT, "address over its new-draft budget");
         }
-        if (store.get().count(target.siteKey(), target.formId(), settings.maxDraftsPerForm()) >= settings.maxDraftsPerForm()) {
+        if (store.get().count(target.siteKey(), target.formId(), settings.maxDraftsPerForm(), retentionStart(settings)) >= settings.maxDraftsPerForm()) {
             throw new Refusal(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "full", "the form holds maxDraftsPerForm drafts");
         }
     }
@@ -325,6 +328,11 @@ public class DraftServlet extends HttpServlet {
         if (!settings.emailEnabled()) {
             throw new Refusal(HttpServletResponse.SC_NOT_FOUND, "off", "no resumeLinkOrigin is configured, or the e-mail budgets are 0");
         }
+        // the server name PageResolver checks the page path against: the link cannot name a host other than the page's
+        Optional<String> origin = ResumeLink.originFor(settings.resumeLinkOrigin(), req.getServerName());
+        if (origin.isEmpty()) {
+            throw new Refusal(HttpServletResponse.SC_NOT_FOUND, "off", "no resumeLinkOrigin has the host " + req.getServerName());
+        }
         String token = body.optString(TOKEN, "");
         if (!DraftToken.isWellFormed(token) || !ownsDraft(target, DraftToken.key(token))) {
             throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "no draft behind this token");
@@ -348,7 +356,7 @@ public class DraftServlet extends HttpServlet {
             throw new Refusal(TOO_MANY, RATE_LIMIT, "an e-mail budget is spent");
         }
         Locale locale = localeOf(body.optString("lang", ""), Locale.ENGLISH);
-        String link = ResumeLink.build(settings.resumeLinkOrigin(), path.get(), token);
+        String link = ResumeLink.build(origin.get(), path.get(), token);
         String text = Texts.fill(Texts.of(locale, "mail.body"),
                 Map.of("link", link, "days", String.valueOf(settings.retentionDays())));
         if (!sender.send(to.get(), Texts.of(locale, "mail.subject"), text)) {
@@ -368,16 +376,22 @@ public class DraftServlet extends HttpServlet {
         return DraftToken.isWellFormed(token) ? Optional.of(DraftToken.key(token)) : Optional.empty();
     }
 
-    /** Whether a draft with that key exists and belongs to the form (a token of another form's draft opens nothing here). */
+    /** Whether a draft with that key exists, is not expired and belongs to the form (a token of another form's draft opens nothing here). */
     private boolean ownsDraft(Target target, String key) throws RepositoryException {
-        return store.get().find(target.siteKey(), key).filter(found -> target.formId().equals(found.formId())).isPresent();
+        return store.get().find(target.siteKey(), key).filter(found -> target.formId().equals(found.formId()))
+                .filter(found -> !expired(found, service.get().settings())).isPresent();
+    }
+
+    private static Instant retentionStart(DraftSettings settings) {
+        return Instant.now().minus(Duration.ofDays(settings.retentionDays()));
     }
 
     private static boolean expired(DraftStore.Draft draft, DraftSettings settings) {
         return draft.savedAt().plus(Duration.ofDays(settings.retentionDays())).isBefore(Instant.now());
     }
 
-    private static Caller caller() {
+    /** The caller of the current request; a seam the tests replace. */
+    Caller caller() {
         JahiaUser user = JCRSessionFactory.getInstance().getCurrentUser();
         boolean guest = user == null || JahiaUserManagerService.isGuest(user);
         return new Caller(guest, guest ? "" : user.getUserKey());
@@ -387,7 +401,7 @@ public class DraftServlet extends HttpServlet {
      * The form, read through the caller's own live session in the page's language: the validated {@code lang} of the
      * request, else the default language of the form's site.
      */
-    private static Target target(String formId, Caller caller, String lang) throws Refusal, RepositoryException {
+    Target target(String formId, Caller caller, String lang) throws Refusal, RepositoryException {
         try {
             UUID.fromString(formId);
         } catch (IllegalArgumentException e) {

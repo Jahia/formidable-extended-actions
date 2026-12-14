@@ -56,7 +56,10 @@ answers *no* to everyone until then.
 - **What they receive.** The actions read their settings and the submitted values, as at submission. Each action
   runs in **its own live session of the guest user** (never a system session, and never the reviewer's: the engine API
   hands an action the visitor's session, and an action such as Create content reads its user and its read rights from
-  it). The submitter is not recorded, so there is nothing else to hand. The language is the answer's.
+  it). While the action runs, the platform's current user is the guest too (restored afterwards), and the request it
+  receives is the reviewer's request wrapped so that it has no HTTP session, no principal and no remote user; its
+  headers, parameters and address are still the reviewer's call. The submitter is not recorded, so there is nothing
+  else to hand. The language is the answer's.
 - **Actions that cannot run on approval.** There is no browser response (the response is null) and no visitor. The
   module refuses, by node type, **Create content** (`fmdbcnt:createContentAction`), **Create account**
   (`fmdbacc:createAccountAction`), **Sign in** (`fmdbacc:signInAction`), **Redirect** (`fmdbred:redirectAction`, and the engine's own `fmdb:redirectAction`) and the
@@ -184,8 +187,8 @@ Built for Formidable 0.6 (`formidable-engine=0.6` in `Jahia-Depends`), Jahia 8.2
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 mvn clean package -pl formidable-review -am
-curl -u root:<password> -F 'script=[{"installOrUpgradeBundle":"formidable-review-0.1.0-SNAPSHOT.jar","autoStart":true},{"enable":"formidable-review","site":"<site key>"}]' \
-  -F "file=@formidable-review/target/formidable-review-0.1.0-SNAPSHOT.jar" http://localhost:8080/modules/api/provisioning
+curl -u root:<password> -F 'script=[{"installOrUpgradeBundle":"formidable-review-<version>.jar","autoStart":true},{"enable":"formidable-review","site":"<site key>"}]' \
+  -F "file=@formidable-review/target/formidable-review-<version>.jar" http://localhost:8080/modules/api/provisioning
 ```
 
 Nothing else to configure.

@@ -129,7 +129,8 @@ public final class CaseFlow {
         if (!current.waitingGroup().equals(step.group())) {
             throw Refusal.conflict("the case waits for another group");
         }
-        if (step.approval() && current.applicant().equals(submission.actor().username())) {
+        if ((step.approval() || current.status() == CaseStatus.WAITING_APPROVAL)
+                && current.applicant().equals(submission.actor().username())) {
             throw Refusal.forbidden("an applicant cannot approve their own case");
         }
         if (!repository.advance(submission.siteKey(), ref.get(), step.stepIndex(), entry, after)) {

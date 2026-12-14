@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -58,7 +59,6 @@ import java.util.concurrent.locks.ReentrantLock;
 public class DefaultReviewService implements ReviewService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultReviewService.class);
-    private static final int LOCK_STRIPES = 64;
     private static final int ATTEMPTS = 2;
     private static final String LIVE = "live";
 
@@ -75,7 +75,7 @@ public class DefaultReviewService implements ReviewService {
     }
 
     private final List<FormAction> handlers = new CopyOnWriteArrayList<>();
-    private final ReentrantLock[] locks = new ReentrantLock[LOCK_STRIPES];
+    private final ConcurrentHashMap<String, HeldLock> locks = new ConcurrentHashMap<>();
     private final ReviewPermission permission;
     private final LiveSessions sessions;
     private final Answers answers;
@@ -111,7 +111,15 @@ public class DefaultReviewService implements ReviewService {
             if (guest == null) {
                 throw new RepositoryException("The guest user is not available");
             }
-            return JCRTemplate.getInstance().doExecute(guest.getJahiaUser(), LIVE, locale, callback);
+            JahiaUser guestUser = guest.getJahiaUser();
+            JCRSessionFactory factory = JCRSessionFactory.getInstance();
+            JahiaUser previous = factory.getCurrentUser();
+            factory.setCurrentUser(guestUser);
+            try {
+                return JCRTemplate.getInstance().doExecute(guestUser, LIVE, locale, callback);
+            } finally {
+                factory.setCurrentUser(previous);
+            }
         }
     }
 
@@ -122,9 +130,6 @@ public class DefaultReviewService implements ReviewService {
         this.answers = answers;
         this.runLog = runLog;
         this.invoker = invoker;
-        for (int i = 0; i < LOCK_STRIPES; i++) {
-            locks[i] = new ReentrantLock();
-        }
     }
 
     /**
@@ -390,6 +395,10 @@ public class DefaultReviewService implements ReviewService {
         } catch (javax.jcr.ItemNotFoundException | javax.jcr.PathNotFoundException | javax.jcr.AccessDeniedException e) {
             finish(context, actionId, ActionOutcome.ERROR, "guestCannotRead",
                     "The action or its form cannot be read as a visitor: the action cannot run on approval");
+        } catch (RepositoryException e) {
+            LOG.warn("[formidable-review] A repository call failed while running action {} for an answer of site {}: {}",
+                    type, context.siteKey(), e.toString());
+            finish(context, actionId, ActionOutcome.ERROR, null, "The action could not run: the repository failed");
         } catch (RuntimeException e) {
             LOG.warn("[formidable-review] Action {} failed unexpectedly for an answer of site {}", type, context.siteKey(), e);
             finish(context, actionId, ActionOutcome.ERROR, null, "Unexpected error: " + e.getClass().getSimpleName());
@@ -409,7 +418,7 @@ public class DefaultReviewService implements ReviewService {
                 try {
                     JCRNodeWrapper form = guest.getNodeByIdentifier(formId);
                     JCRNodeWrapper action = guest.getNodeByIdentifier(actionId);
-                    invoker.invoke(new ActionInvoker.Call(handler, action, form, guest, context.request(),
+                    invoker.invoke(new ActionInvoker.Call(handler, action, form, guest, withoutReviewer(context.request()),
                             context.locale(), context.siteKey()), stored.values, stored.files);
                     return Boolean.TRUE;
                 } catch (FormActionException e) {
@@ -423,6 +432,34 @@ public class DefaultReviewService implements ReviewService {
         } catch (ActionFailure e) {
             throw (FormActionException) e.getCause();
         }
+    }
+
+    /** The request an action sees: the reviewer's request with no session, principal or remote user, as a visitor's. */
+    private static HttpServletRequest withoutReviewer(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
+        return new javax.servlet.http.HttpServletRequestWrapper(request) {
+            @Override
+            public javax.servlet.http.HttpSession getSession(boolean create) {
+                return null;
+            }
+
+            @Override
+            public javax.servlet.http.HttpSession getSession() {
+                return null;
+            }
+
+            @Override
+            public java.security.Principal getUserPrincipal() {
+                return null;
+            }
+
+            @Override
+            public String getRemoteUser() {
+                return null;
+            }
+        };
     }
 
     private void finish(RunContext context, String actionId, ActionOutcome outcome, String key, String message)
@@ -580,13 +617,25 @@ public class DefaultReviewService implements ReviewService {
         }
     }
 
+    /** The lock of one answer and the number of calls that hold or wait for it, so that the entry can be dropped. */
+    private static final class HeldLock {
+        private final ReentrantLock lock = new ReentrantLock();
+        private int users;
+    }
+
+    /** Runs the work holding the lock of this answer alone: a slow action on one answer never delays another. */
     private <T> T locked(String answerId, java.util.function.Supplier<T> work) {
-        ReentrantLock lock = locks[Math.floorMod(answerId.hashCode(), LOCK_STRIPES)];
-        lock.lock();
+        HeldLock held = locks.compute(answerId, (key, current) -> {
+            HeldLock next = current == null ? new HeldLock() : current;
+            next.users++;
+            return next;
+        });
+        held.lock.lock();
         try {
             return work.get();
         } finally {
-            lock.unlock();
+            held.lock.unlock();
+            locks.compute(answerId, (key, current) -> current == null || --current.users > 0 ? current : null);
         }
     }
 }

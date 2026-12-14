@@ -61,6 +61,18 @@ final class OfflineBlock {
                 + "<script src=\"" + context + ASSETS + "/javascript/formidable-offline.js\" defer></script>";
     }
 
+    /**
+     * The language the page script sends to the endpoint and formats dates in: the full locale of the page ({@code zh_CN},
+     * not {@code zh}), else the default language of the form's site.
+     *
+     * @param locale              the language of the page, may be {@code null}
+     * @param siteDefaultLanguage the default language of the form's site, read only when there is no locale
+     * @return the locale as text
+     */
+    static String pageLanguage(Locale locale, String siteDefaultLanguage) {
+        return (locale != null ? locale : OfflineServlet.fallbackLocale(siteDefaultLanguage)).toString();
+    }
+
     static String noteKey(OfflineRules.Verdict verdict) {
         return verdict == OfflineRules.Verdict.GUESTS ? "authoringGuests" : "authoringCaptcha";
     }
@@ -98,7 +110,7 @@ final class OfflineBlock {
                 .put("maxQueued", settings.maxQueuedAnswers())
                 .put("maxAnswerBytes", settings.maxAnswerMegabytes() * 1024L * 1024L)
                 .put("maxCacheBytes", settings.maxCacheMegabytes() * 1024L * 1024L)
-                .put("lang", locale == null ? "en" : locale.getLanguage())
+                .put("lang", pageLanguage(locale, locale == null ? form.getResolveSite().getDefaultLanguage() : null))
                 .put("messages", messages);
     }
 }

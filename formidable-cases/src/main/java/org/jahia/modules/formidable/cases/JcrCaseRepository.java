@@ -110,20 +110,25 @@ public class JcrCaseRepository implements CaseRepository {
         if (!CaseRef.validPrefix(request.prefix()) || applicant == null || applicant.isBlank() || applicant.length() > MAX_NAME) {
             throw new IllegalArgumentException("not a valid case to create");
         }
-        return JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null, session -> {
-            synchronized (sequenceLock) {
-                JCRNodeWrapper folder = folderOf(session, siteKey);
-                int year = first.filledAt().atZone(ZoneOffset.UTC).getYear();
-                String yearPath = childOrCreate(session, folder, String.valueOf(year), TYPE_YEAR).getPath();
-                for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-                    CaseRecord created = tryCreate(session, yearPath, year, request, first, after);
-                    if (created != null) {
-                        return created;
-                    }
+        return JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null,
+                session -> createIn(session, siteKey, request, first, after));
+    }
+
+    /** Allocates the next reference of the year in {@code session} and writes the case; the body of {@link #create}. */
+    CaseRecord createIn(JCRSessionWrapper session, String siteKey, NewCase request, StepEntry first, Transition after)
+            throws RepositoryException {
+        synchronized (sequenceLock) {
+            JCRNodeWrapper folder = folderOf(session, siteKey);
+            int year = first.filledAt().atZone(ZoneOffset.UTC).getYear();
+            String yearPath = childOrCreate(session, folder, String.valueOf(year), TYPE_YEAR).getPath();
+            for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+                CaseRecord created = tryCreate(session, yearPath, year, request, first, after);
+                if (created != null) {
+                    return created;
                 }
-                throw new RepositoryException("a case reference could not be allocated");
             }
-        });
+            throw new RepositoryException("a case reference could not be allocated");
+        }
     }
 
     /** One attempt at the next reference; {@code null} when the save failed and the counter must be read again. */
@@ -132,6 +137,11 @@ public class JcrCaseRepository implements CaseRepository {
         JCRNodeWrapper yearNode = session.getNode(yearPath);
         long next = yearNode.hasProperty(P_LAST_SEQ) ? yearNode.getProperty(P_LAST_SEQ).getLong() + 1 : 1;
         String ref = CaseRef.format(request.prefix(), year, next);
+        while (yearNode.hasNode(ref)) {
+            // the counter is behind the names (a restored or imported year folder): skip what exists
+            next++;
+            ref = CaseRef.format(request.prefix(), year, next);
+        }
         try {
             JCRNodeWrapper node = yearNode.addNode(ref, TYPE_CASE);
             node.setProperty(P_TYPE, request.caseType());
@@ -170,28 +180,32 @@ public class JcrCaseRepository implements CaseRepository {
             throws RepositoryException {
         checkSite(siteKey);
         synchronized (stepLocks[(ref.hashCode() & 0x7fffffff) % STRIPES]) {
-            return JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null, session -> {
-                String path = pathOf(siteKey, ref);
-                if (!session.nodeExists(path)) {
-                    return false;
-                }
-                JCRNodeWrapper node = session.getNode(path);
-                CaseRecord current = toRecord(node);
-                if (current.status().terminal() || current.currentStep() != expectedStep
-                        || node.hasNode(stepName(entry.index()))) {
-                    return false;
-                }
-                try {
-                    writeStep(node, entry);
-                    move(node, after, entry.filledAt());
-                    session.save();
-                    return true;
-                } catch (ItemExistsException | InvalidItemStateException e) {
-                    // the same step was written by another node of a cluster at the same time
-                    session.refresh(false);
-                    return false;
-                }
-            });
+            return JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null,
+                    session -> advanceIn(session, siteKey, ref, expectedStep, entry, after));
+        }
+    }
+
+    /** The body of {@link #advance} in {@code session}: refuses when the step node already exists (the race guard). */
+    boolean advanceIn(JCRSessionWrapper session, String siteKey, String ref, int expectedStep, StepEntry entry,
+                      Transition after) throws RepositoryException {
+        String path = pathOf(siteKey, ref);
+        if (!session.nodeExists(path)) {
+            return false;
+        }
+        JCRNodeWrapper node = session.getNode(path);
+        CaseRecord current = toRecord(node);
+        if (current.status().terminal() || current.currentStep() != expectedStep || node.hasNode(stepName(entry.index()))) {
+            return false;
+        }
+        try {
+            writeStep(node, entry);
+            move(node, after, entry.filledAt());
+            session.save();
+            return true;
+        } catch (ItemExistsException | InvalidItemStateException e) {
+            // the same step was written by another node of a cluster at the same time
+            session.refresh(false);
+            return false;
         }
     }
 

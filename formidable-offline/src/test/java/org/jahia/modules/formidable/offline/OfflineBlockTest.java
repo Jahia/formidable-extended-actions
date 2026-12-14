@@ -61,6 +61,15 @@ class OfflineBlockTest {
     }
 
     @Test
+    void thePageIsToldTheFullLocaleNotOnlyTheLanguage() throws RepositoryException {
+        String out = OfflineBlock.render(BEFORE, offlineForm(), OfflineBlock.Mode.LIVE, true, Locale.SIMPLIFIED_CHINESE, "", OfflineSettings.DEFAULTS);
+        assertTrue(out.contains("\"lang\":\"zh_CN\""), out);
+        assertEquals("pt_BR", OfflineBlock.pageLanguage(new Locale("pt", "BR"), "fr"));
+        assertEquals("fr", OfflineBlock.pageLanguage(null, "fr"), "no locale: the default language of the form's site");
+        assertEquals("en", OfflineBlock.pageLanguage(null, null));
+    }
+
+    @Test
     void theBlockIsInFrenchInAFrenchPage() throws RepositoryException {
         String out = OfflineBlock.render(BEFORE, offlineForm(), OfflineBlock.Mode.LIVE, true, Locale.FRENCH, "", OfflineSettings.DEFAULTS);
         assertTrue(out.contains("Ce formulaire est disponible hors ligne"));

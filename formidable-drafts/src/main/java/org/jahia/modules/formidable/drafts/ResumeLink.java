@@ -2,17 +2,20 @@ package org.jahia.modules.formidable.drafts;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The link e-mailed to a visitor to resume a draft. It is built on the server from three things the visitor does not
- * control: the <b>origin the operator configured</b> ({@code resumeLinkOrigin} in the {@code .cfg}), a <b>page path
+ * control: the <b>origin the operator configured</b> for the host the request came to ({@code resumeLinkOrigin} in the {@code .cfg}, one origin per site host, chosen by the request's server name, which the page path is checked against), a <b>page path
  * the server resolved</b> in the live workspace to a page of the form's site that holds or references the form
  * ({@link PageResolver}), and the secret token. No request header ({@code Host}, {@code X-Forwarded-Host},
  * {@code Origin}) takes part: a non-browser client sets every one of them, so an origin read from the request would let
  * anyone make the site e-mail a link to a host of their choice, the phishing relay a public form must never be. The
- * site's own server name is no fallback either; while no origin is configured the e-mail is off.
+ * site's own server name is no fallback either; while no configured origin has the request's host the e-mail is off.
  *
  * <p>The secret goes in the URL fragment, which the browser never sends to a server or in a {@code Referer}, and which
  * the page script removes from the address bar once read. Pure; thread-safe.</p>
@@ -23,6 +26,7 @@ public final class ResumeLink {
     public static final String FRAGMENT_KEY = "fmdbdr";
     private static final int MAX_PATH = 512;
     private static final int MAX_ORIGIN = 255;
+    private static final int MAX_LIST = 4096;
 
     private ResumeLink() {
     }
@@ -51,6 +55,43 @@ public final class ResumeLink {
         } catch (URISyntaxException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Validates the operator's list of origins.
+     *
+     * @param configured the {@code resumeLinkOrigin} value: one origin or several separated by commas, may be {@code null}
+     * @return each valid origin ({@link #configuredOrigin}), in order and without duplicates; an invalid entry is dropped
+     */
+    static List<String> configuredOrigins(String configured) {
+        if (configured == null || configured.isBlank() || configured.length() > MAX_LIST) {
+            return List.of();
+        }
+        Set<String> origins = new LinkedHashSet<>();
+        for (String entry : configured.split(",")) {
+            configuredOrigin(entry).ifPresent(origins::add);
+        }
+        return List.copyOf(origins);
+    }
+
+    /**
+     * The origin to build a link on, for the host the request came to: the module is enabled per site, so each site's
+     * host has its own origin in the list.
+     *
+     * @param configured the validated {@code resumeLinkOrigin} value (one origin or a comma-separated list)
+     * @param serverName the request's server name, the one {@link PageResolver} resolves the page with
+     * @return the first origin whose host equals the server name (case-insensitive, port ignored); empty when none does
+     */
+    static Optional<String> originFor(String configured, String serverName) {
+        if (serverName == null || serverName.isBlank()) {
+            return Optional.empty();
+        }
+        for (String origin : configuredOrigins(configured)) {
+            if (URI.create(origin).getHost().equalsIgnoreCase(serverName.trim())) {
+                return Optional.of(origin);
+            }
+        }
+        return Optional.empty();
     }
 
     /**

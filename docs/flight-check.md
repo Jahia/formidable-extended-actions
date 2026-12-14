@@ -45,8 +45,8 @@ Built for Formidable 0.6 (`formidable-engine=0.6` in `Jahia-Depends`), Jahia 8.2
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 mvn clean install -pl formidable-flight-check
-curl -u root:<password> -F 'script=[{"installOrUpgradeBundle":"formidable-flight-check-0.1.0-SNAPSHOT.jar","autoStart":true},{"enable":"formidable-flight-check","site":"<site key>"}]' \
-  -F "file=@formidable-flight-check/target/formidable-flight-check-0.1.0-SNAPSHOT.jar" http://localhost:8080/modules/api/provisioning
+curl -u root:<password> -F 'script=[{"installOrUpgradeBundle":"formidable-flight-check-<version>.jar","autoStart":true},{"enable":"formidable-flight-check","site":"<site key>"}]' \
+  -F "file=@formidable-flight-check/target/formidable-flight-check-<version>.jar" http://localhost:8080/modules/api/provisioning
 ```
 
 Enable it on every site whose forms use it: the field's **Field actions** zone offers only the checks of modules

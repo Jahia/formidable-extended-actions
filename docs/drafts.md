@@ -72,8 +72,8 @@ Built for Formidable 0.6 (`formidable-engine=0.6` in `Jahia-Depends`), Jahia 8.2
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 mvn clean package -pl formidable-drafts
-curl -u root:<password> -F 'script=[{"installOrUpgradeBundle":"formidable-drafts-0.1.0-SNAPSHOT.jar","autoStart":true},{"enable":"formidable-drafts","site":"<site key>"}]' \
-  -F "file=@formidable-drafts/target/formidable-drafts-0.1.0-SNAPSHOT.jar" http://localhost:8080/modules/api/provisioning
+curl -u root:<password> -F 'script=[{"installOrUpgradeBundle":"formidable-drafts-<version>.jar","autoStart":true},{"enable":"formidable-drafts","site":"<site key>"}]' \
+  -F "file=@formidable-drafts/target/formidable-drafts-<version>.jar" http://localhost:8080/modules/api/provisioning
 ```
 
 Enable it on every site whose forms use it. Nothing else to configure: the security-filter scope `formidable-drafts` is
@@ -95,7 +95,7 @@ range moves to the nearest bound.
 | `savesPerMinute`, `loadsPerMinute` | 30, 60 | per client address; `savesPerMinute=0` switches the endpoint off |
 | `newGuestDraftsPerHour` | 20 | new guest drafts per client address |
 | `emailsPerHourPerIp`, `emailsPerHourPerSession`, `emailsPerDayPerRecipient` | 5, 3, 3 | resume-link e-mails; a budget of 0 switches the e-mail off |
-| `resumeLinkOrigin` | empty | the origin (`https://www.example.com`, no path) the e-mailed link is built on. **Empty switches the e-mail of the link off**: the `mail` op answers 404 `off` and the page does not offer the e-mail choice. A value that is not a plain http(s) origin counts as empty |
+| `resumeLinkOrigin` | empty | the origin (`https://www.example.com`, no path) the e-mailed link is built on. When the module is enabled on sites with different hosts, list one origin per host separated by commas (`https://a.example,https://b.example`): the one whose host is the request's server name is used. **Empty switches the e-mail of the link off**, and a request to a host that no origin names gets the same answer: the `mail` op answers 404 `off`. An entry that is not a plain http(s) origin is ignored |
 
 The limits are counted **per JVM** (a cluster counts per node) and per the client address the servlet container reports:
 behind a reverse proxy make the container read `X-Forwarded-For` (Tomcat's `RemoteIpValve`), or every visitor shares one
@@ -149,7 +149,7 @@ JSON, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`.
 | `load` | `token` (a guest), `lang` | `{"signedIn", "owner", "canSave", "email", "retentionDays", "draft": {"values", "savedAt"}}` (no `draft` when there is none, it is expired or the token opens nothing; `values` only holds the fields the form declares now; `email` tells whether the resume link can be mailed). Works on a form that has only browser drafts, which then never has a `draft` |
 | `save` | `values`, `token` (a guest, to update), `lang` | `{"saved": true, "savedAt", "signedIn", "retentionDays", "token"}` (`token` for a guest only: **always a new one**, and the one that was sent is deleted) |
 | `delete` | `token` (a guest) | `{"deleted": true | false}` (the same for a wrong token) |
-| `mail` | `token`, `email`, `path`, `lang` | `{"sent": true}` (404 `off` when no `resumeLinkOrigin` is set; 400 `invalid` when the address is rejected or `path` is not a live page of the form's site that shows the form) |
+| `mail` | `token`, `email`, `path`, `lang` | `{"sent": true}` (404 `off` when no `resumeLinkOrigin` is set or none names the request's host; 400 `invalid` when the address is rejected or `path` is not a live page of the form's site that shows the form) |
 
 Every op also reads the form in the language `lang` (a validated language code), else the default language of the form's
 site. Errors are `{"error": "<code>"}`: `forbidden` (403, outside the scope: another origin), `header` (403), `media-type` (415),
@@ -186,10 +186,11 @@ refused unread). The page script also sends only those names, and the list reach
   URL fragment, so it is in no server log and no `Referer`. Anyone holding the link can read **and overwrite** that draft
   until it expires or is submitted: the panel says so.
 * **The e-mailed link (abuse).** "Send me the link" could be turned into a spam or phishing relay, so the **server builds
-  the link from things the caller does not control**: the origin is the operator's `resumeLinkOrigin` and **no request
+  the link from things the caller does not control**: the origin is the operator's `resumeLinkOrigin` (with several sites, the one whose host is the request's server name, the
+  same server name the page path is resolved with) and **no request
   header takes part**: `Host`, `X-Forwarded-Host` and `Origin` are set freely by any non-browser client (checked: with all
   three set to another host the request reaches the endpoint, and the link in the mail still names the configured origin),
-  and the site's server name is no fallback. While the setting is empty the e-mail is off (the copy of the link remains).
+  and the site's server name is no fallback. While the setting is empty, or names no origin for the request's host, the e-mail is off (the copy of the link remains).
   The page path the browser sends is used only if Jahia's URL resolver maps it, in the live workspace and for the caller's
   rights, to a page of the form's own site that holds or references the form; any other path is 400 (so the link can only
   lead to a page where the draft is restored, never to a page chosen by the caller). The link's secret is a token the
@@ -225,7 +226,7 @@ input has a visible label; the panel takes the focus (its title) when it appears
 | The button shows but save answers 404 `not-found` | the form is not published, or the visitor cannot read it |
 | `403 forbidden` | the request is not same-origin (a call from another host, or a page on a host the security filter does not treat as hosted) |
 | `429 rate-limit` for everyone | every visitor shares one address behind a proxy: see the note under Configuration |
-| No e-mail choice in the guest panel, or `mail` answers 404 `off` | `resumeLinkOrigin` is empty (the default) or invalid, or an e-mail budget is 0 |
+| No e-mail choice in the guest panel, or `mail` answers 404 `off` | `resumeLinkOrigin` is empty (the default), invalid or names no origin for the page's host, or an e-mail budget is 0 |
 | E-mail says unavailable | Jahia's mail service is off or not configured |
 | `mail` answers 400 `invalid` for a good address | the page is not a live page of the form's site that shows the form (an unpublished page, another site, a path that resolves to nothing) |
 | A draft is not restored | older than `retentionDays`; the form's field names changed since the save (a name that no longer exists is skipped); browser storage is blocked |

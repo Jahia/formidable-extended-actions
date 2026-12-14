@@ -7,6 +7,7 @@ import {IDBFactory, IDBKeyRange} from 'fake-indexeddb';
 export const FORM_ID = 'df5fad09-9c7e-4edd-b5e3-4b33c31af8fe';
 export const OWNER_A = 'a'.repeat(64);
 export const OWNER_B = 'b'.repeat(64);
+export const TAB_KEY = 'fmdboff-tab-owner';
 const SOURCE = readFileSync(fileURLToPath(new URL('../../main/resources/javascript/formidable-offline.js', import.meta.url)), 'utf8');
 
 export const MESSAGES = {
@@ -16,7 +17,7 @@ export const MESSAGES = {
   confirmClear: 'clear?', cleared: 'cleared', queued: 'QUEUED', sentOk: 'SENT', signInToSend: 'SIGNIN-TO-SEND', signIn: 'Sign in',
   refused: 'REFUSEDMSG', unreachable: 'UNREACHABLE', tooLarge: 'big {mb}', queueFull: 'full {max}', storageFailed: 'storage', filesNotKept: 'FILESNOTKEPT',
   sensitiveNote: 'note', retention: '{days} days', restored: 'restored {date}', signOutConfirm: '{count} will be deleted', loadedInForm: 'replace?',
-  loadedReview: 'LOADED', loadedReviewSteps: 'LOADED-STEPS', wrongOwner: 'WRONG-OWNER', ownerUnknown: 'OWNER-UNKNOWN',
+  loadedReview: 'LOADED', loadedReviewSteps: 'LOADED-STEPS', wrongOwner: 'WRONG-OWNER', ownerUnknown: 'OWNER-UNKNOWN', unreachableTab: 'UNREACHABLE-TAB',
   statePartial: 'PARTIAL', confirmPartial: 'confirm partial?', partial: 'PARTIALMSG', lockedElsewhere: 'LOCKED'
 };
 
@@ -37,7 +38,7 @@ export function answer(owner, extra = {}) {
 }
 
 // fetch(endpoint) answers: a function (call count) returning {status, json?, text?} or throwing
-export async function openPage({path = '/sites/s/home/f.html', fetchAnswer, online = true, seed, settings = {}, formHtml = FORM, setup} = {}) {
+export async function openPage({path = '/sites/s/home/f.html', fetchAnswer, online = true, seed, settings = {}, formHtml = FORM, setup, tabOwner} = {}) {
   const logs = {navigations: [], errors: []};
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (error) => {
@@ -90,6 +91,8 @@ export async function openPage({path = '/sites/s/home/f.html', fetchAnswer, onli
   // the script's connection check: kept by the test (call page.tickConnection()), never left to hold the process open
   w.setInterval = (callback, ms) => { page.intervals.push({callback, ms}); return page.intervals.length; };
   page.tickConnection = () => page.intervals.forEach((timer) => timer.callback());
+  // what the tab itself confirmed from a server answer (sessionStorage is per tab)
+  if (tabOwner) w.sessionStorage.setItem(TAB_KEY, tabOwner);
   if (seed) await seed(w);
   w.eval(SOURCE);
   page.settle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));

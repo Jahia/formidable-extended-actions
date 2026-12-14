@@ -49,6 +49,8 @@
   var UNREACHABLE_RETRY_MS = 15000;
   var SIGNOUT_TIMEOUT = 4000;
   var LOCK_PREFIX = "fmdboff-item-";
+  var TAB_OWNER_KEY = "fmdboff-tab-owner";
+  var CHANNEL = "fmdboff";
   var RESET_GUARD_MS = 1500;
 
   // ---- pure helpers (tested in node) -----------------------------------------------------------------
@@ -241,7 +243,7 @@
 
   function when(at, lang) {
     try {
-      return new Date(at).toLocaleString(lang || undefined, {dateStyle: "medium", timeStyle: "short"});
+      return new Date(at).toLocaleString(lang ? String(lang).replace("_", "-") : undefined, {dateStyle: "medium", timeStyle: "short"});
     } catch (e) {
       return new Date(at).toISOString();
     }
@@ -545,7 +547,7 @@
     var messages = config.messages || {};
     var context = contextOf(config.worker, root.location.href);
     var state = {warnedFiles: false, filesLost: false, hiddenClass: "", owner: "", signedIn: false, ready: false, restoring: false, submitted: false, timer: 0, loaded: null,
-      notice: false, sessionEnded: false, release: null, memory: false, unknown: false, loading: false, unreachable: false};
+      notice: false, sessionEnded: false, release: null, memory: false, unknown: false, loading: false, unreachable: false, untrusted: false};
     var panel = null;
     var statusLine = null;
     var queueBox = null;
@@ -558,6 +560,46 @@
 
     function deviceOffline() {
       return root.navigator.onLine === false;
+    }
+
+    // The owner this tab confirmed itself from a server answer (sessionStorage lives and dies with the tab): the data a shared
+    // browser holds for the last owner is put in front of a person only in a tab that saw the server confirm who it is.
+    function tabOwner() {
+      try {
+        return root.sessionStorage.getItem(TAB_OWNER_KEY) || "";
+      } catch (e) {
+        return "";
+      }
+    }
+
+    function setTabOwner(owner) {
+      try {
+        if (owner) {
+          root.sessionStorage.setItem(TAB_OWNER_KEY, owner);
+        } else {
+          root.sessionStorage.removeItem(TAB_OWNER_KEY);
+        }
+      } catch (e) {
+        return;
+      }
+    }
+
+    // The other tabs of this browser draw the list again after this one changed it (a missing BroadcastChannel is no loss).
+    var channel = null;
+    try {
+      channel = typeof root.BroadcastChannel === "function" ? new root.BroadcastChannel(CHANNEL) : null;
+    } catch (e) {
+      channel = null;
+    }
+
+    function tellOtherTabs() {
+      try {
+        if (channel) {
+          channel.postMessage({changed: config.formId});
+        }
+      } catch (e) {
+        return;
+      }
     }
 
     // Offline: the device says so, or the server did not answer the last time it was asked.
@@ -799,8 +841,9 @@
     }
 
     // ---- the queue -----------------------------------------------------------------------------------
-    function ownQueue() {
-      return tx("queue", "readonly", function (store) { return store.index("owner").getAll(state.owner); }).then(function (rows) {
+    function ownQueue(owner) {
+      var who = typeof owner === "string" ? owner : state.owner;
+      return tx("queue", "readonly", function (store) { return store.index("owner").getAll(who); }).then(function (rows) {
         return rows.filter(function (row) { return row.formId === config.formId; })
           .sort(function (a, b) { return a.createdAt - b.createdAt; });
       });
@@ -846,6 +889,8 @@
     function renderStatus() {
       if (!supported()) {
         setStatus(messages.unsupported, "warn");
+      } else if (state.untrusted) {
+        setStatus(messages.unreachableTab, "warn");
       } else if (!state.signedIn && !state.owner) {
         setStatus(offline() ? messages.notReady : state.unknown ? messages.ownerUnknown : messages.signInNeeded, "warn");
       } else if (offline()) {
@@ -929,19 +974,26 @@
     }
 
     // ---- one tab at a time: an answer open in the form is held by a lock until it is settled or put away ----------
+    // Resolves with a function that gives the lock back, or null when another tab holds it.
     function claim(id) {
       if (!root.navigator.locks || typeof root.navigator.locks.request !== "function") {
-        return Promise.resolve(true);
+        return Promise.resolve(function () { return undefined; });
       }
       return new Promise(function (resolve) {
         root.navigator.locks.request(LOCK_PREFIX + id, {ifAvailable: true}, function (lock) {
           if (!lock) {
-            resolve(false);
+            resolve(null);
             return undefined;
           }
-          resolve(true);
-          return new Promise(function (release) { state.release = release; });
+          return new Promise(function (release) { resolve(release); });
         });
+      });
+    }
+
+    // The row as it is now, read again by its id: the one drawn in the list may have been sent, changed or deleted by another tab.
+    function sameRow(drawn) {
+      return tx("queue", "readonly", function (store) { return store.get(drawn.id); }).then(function (fresh) {
+        return fresh && fresh.state === drawn.state && fresh.createdAt === drawn.createdAt ? fresh : null;
       });
     }
 
@@ -950,6 +1002,17 @@
         state.release();
         state.release = null;
       }
+    }
+
+    // The lock to give back once what the person did with the answer is committed (the row is read again by whoever gets it next).
+    function detachRelease() {
+      var release = state.release;
+      state.release = null;
+      return function () {
+        if (release) {
+          release();
+        }
+      };
     }
 
     // On a stepped form, the last step: Next as many times as the island lets the person move (its own validation applies).
@@ -1021,34 +1084,50 @@
         return;
       }
       state.loading = true;
+      var release = null;
       askOwner().then(function (answer) {
         if (!canLoad(answer, row.owner, state.owner)) {
           say(answer && answer.data ? messages.wrongOwner : messages.ownerUnknown, true);
-          return false;
+          return null;
         }
-        return state.loaded === row.id ? true : claim(row.id).then(function (got) {
+        if (state.loaded === row.id) {
+          return sameRow(row);
+        }
+        return claim(row.id).then(function (got) {
           if (!got) {
             say(messages.lockedElsewhere, true);
+            return null;
           }
-          return got;
+          release = got;
+          return sameRow(row).then(function (fresh) {
+            if (!fresh) {
+              say(messages.lockedElsewhere, true);
+              got();
+              release = null;
+            }
+            return fresh;
+          });
         });
       }, function () {
         say(messages.ownerUnknown, true);
-        return false;
-      }).then(function (go) {
-        if (!go) {
+        return null;
+      }).then(function (fresh) {
+        if (!fresh) {
           return null;
         }
         if (state.loaded && state.loaded !== row.id) {
           releaseItem();
         }
-        state.loaded = row.id;
+        if (release) {
+          state.release = release;
+        }
+        state.loaded = fresh.id;
         state.submitted = false;
         state.restoring = true;
         revealForm();
         guardResets();
         HTMLFormElement.prototype.reset.call(form);
-        restoreEntries(form, row.entries, false);
+        restoreEntries(form, fresh.entries, false);
         state.restoring = false;
         renderQueue();
         return goToLastStep().then(function (stepped) { say(stepped ? messages.loadedReviewSteps : messages.loadedReview, false); });
@@ -1059,11 +1138,17 @@
       if (!mayManage() || !root.confirm(messages.confirmDiscard)) {
         return;
       }
+      var giveBack = function () { return undefined; };
       if (state.loaded === row.id) {
         state.loaded = null;
-        releaseItem();
+        giveBack = detachRelease();
       }
-      tx("queue", "readwrite", function (store) { return store.delete(row.id); }).then(renderQueue);
+      var finish = function () {
+        giveBack();
+        tellOtherTabs();
+        return renderQueue();
+      };
+      tx("queue", "readwrite", function (store) { return store.delete(row.id); }).then(finish, finish);
     }
 
     function clearAll() {
@@ -1071,8 +1156,15 @@
         return;
       }
       state.loaded = null;
-      releaseItem();
-      forgetOwner(state.owner, true).then(forgetMeta).then(purgeCaches).then(function () {
+      var giveBack = detachRelease();
+      forgetOwner(state.owner, true).then(forgetMeta).then(function () {
+        giveBack();
+        tellOtherTabs();
+        return purgeCaches();
+      }, function () {
+        giveBack();
+        return purgeCaches();
+      }).then(function () {
         say(messages.cleared, false);
         state.ready = false;
         return renderQueue();
@@ -1101,8 +1193,13 @@
       if (verdict.kind === "ok") {
         state.loaded = null;
         concealForm();
-        releaseItem();
-        tx("queue", "readwrite", function (store) { return store.delete(id); }).then(renderQueue);
+        var giveBack = detachRelease();
+        var finish = function () {
+          giveBack();
+          tellOtherTabs();
+          return renderQueue();
+        };
+        tx("queue", "readwrite", function (store) { return store.delete(id); }).then(finish, finish);
         say(messages.sentOk, false);
         return;
       }
@@ -1121,8 +1218,13 @@
         : verdict.kind === "refused" ? {state: "refused", message: verdict.message}
         : verdict.kind === "partial" ? {state: "partial", message: ""} : {state: "waiting", message: ""};
       state.loaded = null;
-      releaseItem();
-      markItem(id, next).then(renderQueue);
+      var giveBack = detachRelease();
+      var finish = function () {
+        giveBack();
+        tellOtherTabs();
+        return renderQueue();
+      };
+      markItem(id, next).then(finish, finish);
       if (verdict.kind === "auth") {
         state.signedIn = false;
         state.sessionEnded = true;
@@ -1161,16 +1263,27 @@
     function watchSignOut() {
       root.document.addEventListener("click", function (event) {
         var link = event.target && event.target.closest ? event.target.closest("a[href]") : null;
-        if (!link || !state.owner || !isLogoutHref(link.getAttribute("href"), root.location.href, context, config.logoutPath)) {
+        if (!link || !isLogoutHref(link.getAttribute("href"), root.location.href, context, config.logoutPath)) {
           return;
         }
+        // the owner this page knows, else the one the browser stored: a page that could not ask the server (a 429, a proxy page)
+        // still purges what the device holds
+        var known = state.owner ? Promise.resolve(state.owner) : storedOwner();
         event.preventDefault();
         var href = link.href;
-        withTimeout(ownQueue(), READY_TIMEOUT).catch(function () { return []; }).then(function (rows) {
+        var owner = "";
+        withTimeout(known, READY_TIMEOUT).catch(function () { return ""; }).then(function (found) {
+          owner = found;
+          return owner ? withTimeout(ownQueue(owner), READY_TIMEOUT).catch(function () { return []; }) : [];
+        }).then(function (rows) {
+          if (!owner) {
+            return true;
+          }
           if (config.clearOnSignOut && rows.length > 0 && !root.confirm(format(messages.signOutConfirm, {count: rows.length}))) {
             return false;
           }
-          var purge = forgetOwner(state.owner, config.clearOnSignOut).then(forgetMeta).then(purgeCaches);
+          setTabOwner("");
+          var purge = Promise.all([forgetOwner(owner, config.clearOnSignOut).then(forgetMeta), purgeCaches()]);
           return withTimeout(purge, SIGNOUT_TIMEOUT).then(function () { return true; }, function () { return true; });
         }).then(function (go) {
           if (go) {
@@ -1239,6 +1352,9 @@
           state.submitted = false;
         }
       });
+      if (channel) {
+        channel.onmessage = function () { renderQueue(); };
+      }
       handlers[config.formId] = {
         offlineNow: function () { return offline() && state.owner !== ""; },
         queueOffline: queueOffline,
@@ -1310,6 +1426,7 @@
       var attempt = deviceOffline() ? Promise.reject(new Error("offline")) : askOwner();
       return attempt.then(function (answer) {
         state.unreachable = false;
+        state.untrusted = false;
         if (answer.http !== undefined) {
           return noOwner();
         }
@@ -1323,6 +1440,7 @@
           state.signedIn = false;
           state.memory = false;
           state.sessionEnded = true;
+          setTabOwner("");
           // the waiting answers are listed (date and counts, never values) with a link to sign in; nothing is put in the form
           return storedOwner().then(function (owner) {
             state.owner = owner;
@@ -1338,6 +1456,7 @@
         state.signedIn = true;
         state.sessionEnded = false;
         state.memory = false;
+        setTabOwner(data.owner);
         // a worker that cannot be registered or does not answer must not keep the person from their working copy and queue
         return enableOnline().catch(function () { return null; }).then(function () { return afterOwner(); });
       }, function () {
@@ -1346,9 +1465,21 @@
       });
     }
 
-    // The request failed or the device is offline: the data of the owner this browser last saw, when there is one.
+    // The request failed or the device is offline: the data of the owner this browser last saw, when there is one. A device that
+    // says it is online with a server that does not answer (nothing tells who is at the keyboard) gives it only to a tab that
+    // confirmed that owner itself; any other tab shows the unreachable status and restores, lists and queues nothing.
     function fromMemory() {
       return storedOwner().then(function (owner) {
+        if (owner && !deviceOffline() && tabOwner() !== owner) {
+          state.owner = "";
+          state.signedIn = false;
+          state.unknown = false;
+          state.memory = false;
+          state.untrusted = true;
+          renderStatus();
+          clearQueueBox();
+          return null;
+        }
         state.owner = owner;
         state.signedIn = false;
         state.unknown = false;

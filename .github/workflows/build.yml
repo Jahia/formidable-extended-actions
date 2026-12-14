@@ -1,0 +1,61 @@
+name: Build
+
+# Builds the fourteen module jars on every pull request and push to main, and on demand for a release tag
+# (gh workflow run build.yml --ref <tag>): the jars attached to a GitHub release come from this run, never from a local
+# build, whose manifest names the local source folders.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      JAHIA_DISABLE_SOURCE_FOLDERS: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Yarn 4 (corepack, version from package.json)
+        run: corepack enable
+
+      - name: Set up Maven 3.8 (3.9 may write a wrong Import-Package)
+        run: |
+          curl -fsSL https://archive.apache.org/dist/maven/maven-3/3.8.8/binaries/apache-maven-3.8.8-bin.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apache-maven-3.8.8/bin" >> "$GITHUB_PATH"
+
+      - name: Build every module (editor layouts, Java tests, front-end lint, tests and build)
+        run: mvn -B clean package
+
+      - name: Check the manifests (no local source folder, release version)
+        run: |
+          status=0
+          for jar in formidable-*/target/formidable-*.jar; do
+            manifest=$(unzip -p "$jar" META-INF/MANIFEST.MF | tr -d '\r')
+            if echo "$manifest" | grep -q '^Jahia-Source-Folders'; then
+              echo "::error::$jar names a local source folder"; status=1
+            fi
+            echo "$jar $(echo "$manifest" | grep '^Bundle-Version')"
+          done
+          test "$(ls formidable-*/target/formidable-*.jar | wc -l)" -eq 14 || { echo "::error::expected 14 jars"; status=1; }
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formidable-extended-actions-jars
+          path: formidable-*/target/formidable-*.jar
+          if-no-files-found: error

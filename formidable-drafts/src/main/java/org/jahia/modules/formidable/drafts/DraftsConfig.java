@@ -45,6 +45,6 @@ public @interface DraftsConfig {
     @AttributeDefinition(description = "E-mails of a resume link per recipient address and day.")
     int emailsPerDayPerRecipient() default DraftSettings.DEFAULT_EMAILS_PER_RECIPIENT;
 
-    @AttributeDefinition(description = "The origin (scheme://host[:port], no path) the e-mailed resume link is built on, e.g. the public address of the site. Empty (the default) switches the e-mail of the link off: the link is never built from the request.")
+    @AttributeDefinition(description = "The origin (scheme://host[:port], no path) the e-mailed resume link is built on, e.g. the public address of the site; several, separated by commas, when the module is enabled on sites with different hosts (the one whose host is the request's server name is used). Empty (the default) switches the e-mail of the link off: the link is never built from the request.")
     String resumeLinkOrigin() default "";
 }

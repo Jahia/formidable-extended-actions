@@ -37,11 +37,19 @@ actions keeps working once the module replaces it.
   ([Jahia/formidable#406](https://github.com/Jahia/formidable/pull/406), being reduced to that extension point). The accounts
   actions need `formidable-extended-inputs` for the password field.
 - **Jahia 8.2.3.0 or later for `formidable-accounts`** (`Jahia-Required-Version`): the Sign in action uses
-  `AuthenticationService`, an OSGi service from that release. The other five modules are compiled against, and ask for,
+  `AuthenticationService`, an OSGi service from that release. Every other module is compiled against, and asks for,
   Jahia 8.2.2.0.
 - `graphql-dxm-provider` for the three CRM modules (their selectors read the CRM metadata through GraphQL).
 - Enable each module on every site that uses its action (jContent only offers content types of modules enabled on the site;
   the accounts actions also refuse a form whose site did not enable `formidable-accounts`).
+
+## Install
+
+Each release on [GitHub releases](https://github.com/Jahia/formidable-extended-actions/releases) (tag `X_Y_Z`) carries the
+fourteen jars, built by the `Build` workflow from the tag. Download only the modules you use, install them in
+**Administration > Server > Modules and Extensions > Modules** (Upload module from file, Select module), then enable each one on the
+sites whose forms use it. A module needs only the Formidable core modules named under Requirements, never another module of
+this repository.
 
 ## Build
 
@@ -54,7 +62,7 @@ mvn clean install -pl formidable-hubspot            # one module (its parent is 
 `mvn clean install` checks the Content Editor layouts of every module (`scripts/check-editor-forms.mjs`, once, at the root),
 then builds each module: its Java unit tests and, for the modules with a UI extension (content, salesforce, hubspot, efficy, review),
 the front end (`yarn install`, `yarn lint`, then `yarn build`: `tsc --noEmit`, `vitest run`, `vite build`). Each jar is
-`formidable-<name>/target/formidable-<name>-0.1.0-SNAPSHOT.jar`; the five UI modules carry `javascript/apps/remoteEntry.js`
+`formidable-<name>/target/formidable-<name>-<version>.jar`; the five UI modules carry `javascript/apps/remoteEntry.js`
 and `javascript/apps/package.json`. Use Maven 3.8 (pinned to `maven = "3"` in `mise.toml`: 3.9 logs dependency-scan errors in
 the Jahia plugin and may write a wrong `Import-Package`; check the manifest if you build with 3.9).
 
@@ -99,5 +107,5 @@ credential never enters the repository.
 
 ## Status
 
-0.1.0, unreleased. See [CHANGELOG.md](CHANGELOG.md). The Cypress specs under `tests/` are not wired to a runner yet (they rely
+0.1.0, released on 14 December 2026. See [CHANGELOG.md](CHANGELOG.md). The Cypress specs under `tests/` are not wired to a runner yet (they rely
 on the Formidable test infrastructure): [tests/README.md](tests/README.md).

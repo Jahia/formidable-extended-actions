@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-14)
 
 First release of `formidable-extended-actions`: the form actions that no longer live in the Formidable core repository
 (`Jahia/formidable`), gathered in one repository as independent modules, one per family. Node types, properties,

@@ -225,7 +225,7 @@ The action is `fmdbmix:readOnlyCompatibleAction`.
 
 From the repository root, `mvn clean install` (JDK 17, Node 22, Yarn 4) builds the five modules; `mvn clean install -pl formidable-hubspot`
 builds this one alone: it runs the Java tests and the front-end (yarn lint, tsc, vitest, vite) and writes
-`formidable-hubspot/target/formidable-hubspot-0.1.0-SNAPSHOT.jar`.
+`formidable-hubspot/target/formidable-hubspot-<version>.jar`.
 The group id is `org.jahia.community.modules`: the jar needs no signature on Jahia Enterprise. Install it through the module
 manager or the provisioning API, then enable the module on the site.
 

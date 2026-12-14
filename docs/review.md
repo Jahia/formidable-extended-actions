@@ -184,8 +184,8 @@ Built for Formidable 0.6 (`formidable-engine=0.6` in `Jahia-Depends`), Jahia 8.2
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 mvn clean package -pl formidable-review -am
-curl -u root:<password> -F 'script=[{"installOrUpgradeBundle":"formidable-review-0.1.0-SNAPSHOT.jar","autoStart":true},{"enable":"formidable-review","site":"<site key>"}]' \
-  -F "file=@formidable-review/target/formidable-review-0.1.0-SNAPSHOT.jar" http://localhost:8080/modules/api/provisioning
+curl -u root:<password> -F 'script=[{"installOrUpgradeBundle":"formidable-review-<version>.jar","autoStart":true},{"enable":"formidable-review","site":"<site key>"}]' \
+  -F "file=@formidable-review/target/formidable-review-<version>.jar" http://localhost:8080/modules/api/provisioning
 ```
 
 Nothing else to configure.

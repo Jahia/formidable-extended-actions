@@ -51,3 +51,5 @@ Bundles are under `formidable-<name>/src/main/resources/resources/`, locale file
 |---|---|
 | Accounts activation link | `/modules/formidable-accounts/verify?t=...` |
 | OSGi PIDs | `org.jahia.modules.formidable.accounts`, `...offline`, `...salesforce-<id>`, `...hubspot-<id>`, `...efficy-<id>` |
+
+Security scan baseline of each release: [security-scan.md](security-scan.md).

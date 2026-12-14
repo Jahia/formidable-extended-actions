@@ -9,3 +9,5 @@
  extends = jnt:virtualsite
  itemtype = options
  - allowedHosts (string) multiple indexed=no < 'https://[A-Za-z0-9.-]+(:[0-9]{1,5})?', 'http://localhost(:[0-9]{1,5})?'
+ - stylesheets (string) multiple indexed=no < '/[A-Za-z0-9._~%+=&?-][A-Za-z0-9._~/%+=&?-]*'
+ - rootClasses (string) indexed=no < '[A-Za-z0-9_ -]*'

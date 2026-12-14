@@ -8,6 +8,7 @@ import org.jahia.services.render.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,16 +45,28 @@ class EmbedFilterTest {
         return resource;
     }
 
-    private void hosts(String... values) throws Exception {
+    private void option(String name, String... values) throws Exception {
         JCRValueWrapper[] all = new JCRValueWrapper[values.length];
         for (int i = 0; i < values.length; i++) {
             all[i] = mock(JCRValueWrapper.class);
             when(all[i].getString()).thenReturn(values[i]);
         }
         JCRPropertyWrapper property = mock(JCRPropertyWrapper.class);
+        when(property.isMultiple()).thenReturn(true);
         when(property.getValues()).thenReturn(all);
-        when(site.hasProperty(EmbedFilter.PROPERTY)).thenReturn(true);
-        when(site.getProperty(EmbedFilter.PROPERTY)).thenReturn(property);
+        when(site.hasProperty(name)).thenReturn(true);
+        when(site.getProperty(name)).thenReturn(property);
+    }
+
+    private void hosts(String... values) throws Exception {
+        option(EmbedFilter.PROPERTY, values);
+    }
+
+    private void classes(String value) throws Exception {
+        JCRPropertyWrapper property = mock(JCRPropertyWrapper.class);
+        when(property.getString()).thenReturn(value);
+        when(site.hasProperty(EmbedFilter.ROOT_CLASSES)).thenReturn(true);
+        when(site.getProperty(EmbedFilter.ROOT_CLASSES)).thenReturn(property);
     }
 
     @Test
@@ -109,6 +122,32 @@ class EmbedFilterTest {
                 + EmbedPolicy.HOSTS_PLACEHOLDER + "\"></head></html>";
         assertEquals("<!DOCTYPE html><html><head><script src=\"x.js\"></script><meta name=\"fmdbemb-hosts\" "
                 + "content=\"http://localhost:9000\"></head></html>", filter.execute(html, context, main, null));
+    }
+
+    @Test
+    void executeWritesTheSiteStylesheetsAndTheClassesAroundTheForm() throws Exception {
+        Resource main = resource(FORM, "embed");
+        when(context.getMainResource()).thenReturn(main);
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getContextPath()).thenReturn("");
+        when(context.getRequest()).thenReturn(request);
+        option(EmbedFilter.STYLESHEETS, "/modules/theme/dist/assets/style.css", "https://evil.example/x.css",
+                "//evil.example/x.css");
+        classes("ctpl-addon \"><script>");
+        String html = "<!DOCTYPE html><html><head>" + EmbedLook.STYLES_PLACEHOLDER
+                + "</head><body><div id=\"fmdbemb-root\" class=\"" + EmbedLook.CLASSES_PLACEHOLDER + "\"></div></body></html>";
+        assertEquals("<!DOCTYPE html><html><head><link rel=\"stylesheet\" href=\"/modules/theme/dist/assets/style.css\">"
+                + "</head><body><div id=\"fmdbemb-root\" class=\"ctpl-addon\"></div></body></html>",
+                filter.execute(html, context, main, null));
+    }
+
+    @Test
+    void executeDefersTheScriptsTheFormAskedFor() {
+        Resource main = resource(FORM, "embed");
+        when(context.getMainResource()).thenReturn(main);
+        String html = "<script id=\"staticAssetJavascript0\" src=\"/c.js\"></script><!DOCTYPE html><html><head></head></html>";
+        assertEquals("<!DOCTYPE html><html><head><script defer id=\"staticAssetJavascript0\" src=\"/c.js\"></script>"
+                + "</head></html>", filter.execute(html, context, main, null));
     }
 
     @Test

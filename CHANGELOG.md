@@ -2,6 +2,16 @@
 
 ## 0.1.1 (unreleased)
 
+### formidable-embed
+
+- **The form's scripts now load in the embed page.** On an `.ajax` address Jahia writes the scripts a form asks for (its
+  CAPTCHA, the PDF copy button, personalization) only when the request carries `includeJavascripts`: `embed.js` adds it, and
+  the embed page defers those scripts so they run once the form is in the page. Before, a form with a CAPTCHA could not be
+  submitted from another website.
+- **The embedded forms can take the site's look.** Two settings beside the allowed websites: **Stylesheets of the embedded
+  forms** (paths on the Jahia server, such as the template set's stylesheet) and **Classes around the embedded forms** (the
+  class the template set's form rules hang on, `ctpl-addon` for classic-templates). Labels in EN, FR and PT.
+
 ## 0.1.0 (2026-12-14)
 
 First release of `formidable-extended-actions`: the form actions that no longer live in the Formidable core repository

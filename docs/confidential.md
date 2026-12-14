@@ -69,6 +69,13 @@ submission is accepted (HTTP 200). The tooltip of the switch says so. The module
 field: a check at save would only catch the field saved after its rule, not the rule added later, and the engine's
 rules are stored in a format the core does not publish.
 
+## A WARN in the log is expected
+
+With Formidable engine 0.6.0 the startup or form check logs a WARN from `FormFieldMetadataCollector`, such as
+`declares both ... Remove fmdbmix:textField`, on a text-like field that carries the Sensitive switch. This is expected with
+this module and is not a misconfiguration: the Sensitive mixin is added on purpose to a field that is also a text field.
+Do not remove either mixin to silence it.
+
 ## Field types left out
 
 | Type | Why |

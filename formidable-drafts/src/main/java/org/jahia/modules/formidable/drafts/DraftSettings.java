@@ -17,7 +17,7 @@ package org.jahia.modules.formidable.drafts;
  * @param emailsPerHourPerIp       resume-link e-mails per client address and hour
  * @param emailsPerHourPerSession  resume-link e-mails per browser session and hour; 0 switches the e-mail off
  * @param emailsPerDayPerRecipient resume-link e-mails per recipient address and day
- * @param resumeLinkOrigin         the operator's origin for the e-mailed link, validated; empty switches the e-mail off
+ * @param resumeLinkOrigin         the operator's origins for the e-mailed link, validated and joined by commas ({@link ResumeLink#originFor}); empty switches the e-mail off
  */
 public record DraftSettings(int retentionDays, int cleanupIntervalMinutes, int maxDraftBytes, int maxValueLength,
                             int maxFields, int maxDraftsPerForm, int savesPerMinute, int loadsPerMinute,
@@ -67,7 +67,7 @@ public record DraftSettings(int retentionDays, int cleanupIntervalMinutes, int m
                 clamp(config.emailsPerHourPerIp(), 0, 100000),
                 clamp(config.emailsPerHourPerSession(), 0, 100000),
                 clamp(config.emailsPerDayPerRecipient(), 0, 100000),
-                ResumeLink.configuredOrigin(config.resumeLinkOrigin()).orElse(""));
+                String.join(",", ResumeLink.configuredOrigins(config.resumeLinkOrigin())));
     }
 
     private static int clamp(int value, int min, int max) {

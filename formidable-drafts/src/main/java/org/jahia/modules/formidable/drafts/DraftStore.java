@@ -9,6 +9,7 @@ import org.osgi.service.component.annotations.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.jcr.InvalidItemStateException;
 import javax.jcr.RepositoryException;
 import javax.jcr.query.Query;
 import javax.jcr.query.QueryResult;
@@ -159,19 +160,20 @@ public class DraftStore {
     }
 
     /**
-     * @param siteKey the form's site
-     * @param formId  the form
-     * @param limit   the count to stop at
+     * @param siteKey   the form's site
+     * @param formId    the form
+     * @param limit     the count to stop at
+     * @param notBefore drafts saved before this instant (expired, waiting for the cleanup) are not counted
      * @return how many drafts the form has on that site, at most {@code limit}
      * @throws RepositoryException when the query fails
      */
-    public int count(String siteKey, String formId, int limit) throws RepositoryException {
+    public int count(String siteKey, String formId, int limit, Instant notBefore) throws RepositoryException {
         checkSite(siteKey);
         return JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null, session -> {
             if (!session.nodeExists(folderPath(siteKey))) {
                 return 0;
             }
-            Query query = session.getWorkspace().getQueryManager().createQuery(countQuery(siteKey, formId), Query.JCR_SQL2);
+            Query query = session.getWorkspace().getQueryManager().createQuery(countQuery(siteKey, formId, notBefore), Query.JCR_SQL2);
             query.setLimit(limit);
             NodeIterator nodes = query.execute().getNodes();
             // the provider may know the size without walking the rows; otherwise the walk stops at the limit
@@ -195,12 +197,14 @@ public class DraftStore {
      *
      * @param siteKey the form's site
      * @param formId  the form
+     * @param notBefore drafts saved before this instant are left out
      * @return the JCR-SQL2 statement
      */
-    static String countQuery(String siteKey, String formId) {
+    static String countQuery(String siteKey, String formId, Instant notBefore) {
         checkSite(siteKey);
         return "SELECT [jcr:uuid] FROM [" + TYPE_DRAFT + "] WHERE ISDESCENDANTNODE('" + folderPath(siteKey) + "') AND ["
-                + P_FORM + "] = '" + literal(formId) + "'";
+                + P_FORM + "] = '" + literal(formId) + "' AND ["
+                + P_SAVED + "] >= CAST('" + isoMillis(notBefore) + "' AS DATE)";
     }
 
     /**
@@ -224,19 +228,42 @@ public class DraftStore {
                 while (nodes.hasNext()) {
                     paths.add(nodes.nextNode().getPath());
                 }
-                for (String path : paths) {
-                    if (session.nodeExists(path)) {
-                        session.getNode(path).remove();
-                        deleted++;
-                    }
-                }
-                session.save();
+                deleted += purgeBatch(session, paths);
                 if (paths.size() < PURGE_BATCH) {
                     break;
                 }
             }
             return deleted;
         });
+    }
+
+    /**
+     * Deletes the drafts at those paths in one save. On a cluster another node may delete the same node between the
+     * existence check and the save: the save then fails with {@link InvalidItemStateException}, the batch is dropped
+     * (the session is refreshed, so nothing stale is left to save) and the next batch goes on; what this batch left is
+     * found by the query of the next batch or of the next cleanup.
+     *
+     * @param session the system session
+     * @param paths   the draft paths of the batch
+     * @return how many drafts this batch deleted, 0 when another node won the race
+     * @throws RepositoryException when the repository refuses for another reason
+     */
+    static int purgeBatch(javax.jcr.Session session, List<String> paths) throws RepositoryException {
+        int removed = 0;
+        try {
+            for (String path : paths) {
+                if (session.nodeExists(path)) {
+                    session.getNode(path).remove();
+                    removed++;
+                }
+            }
+            session.save();
+            return removed;
+        } catch (InvalidItemStateException e) {
+            log.debug("[formidable-drafts] Another node changed a draft of the batch, the batch is dropped: {}", e.getMessage());
+            session.refresh(false);
+            return 0;
+        }
     }
 
     private static void checkSite(String siteKey) {

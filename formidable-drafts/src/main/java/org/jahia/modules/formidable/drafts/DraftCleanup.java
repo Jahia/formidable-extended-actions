@@ -21,8 +21,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * Deletes the drafts older than the retention, on every site: a first run five minutes after the module starts, then
  * every {@code cleanupIntervalMinutes}. A single daemon thread wakes every minute and runs the cleanup when the interval
  * has passed since the last run, reading the interval and the retention from {@link DraftService} each time, so a change
- * of the {@code .cfg} applies at the next tick. The thread is stopped on deactivation. On a cluster every node runs it; the work is idempotent and a draft another node already
- * deleted is skipped.
+ * of the {@code .cfg} applies at the next tick. The thread is stopped on deactivation. On a cluster every node runs it; the work is idempotent: a draft another node already
+ * deleted is skipped, and when another node deletes a draft while a batch is being saved, that batch is dropped (the
+ * session is refreshed) and the cleanup goes on with the next one.
  *
  * <p>The server also refuses to restore a draft older than the retention, so a late cleanup never resurrects one.</p>
  */

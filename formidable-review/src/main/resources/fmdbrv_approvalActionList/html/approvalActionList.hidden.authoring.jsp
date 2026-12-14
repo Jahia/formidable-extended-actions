@@ -36,4 +36,27 @@
         </c:if>
         <template:module path="*"/>
     </aside>
+    <%-- The zone sits beside the form, not in it (the form is a client island), so it cannot inherit the width the
+         site's theme gives the form: it takes the form's rendered width, on the list's Page Builder box so that the
+         selection frame matches, and follows it. Without a form in the enclosing box it keeps its full width. --%>
+    <script>
+        (function (script) {
+            var zone = script.previousElementSibling;
+            var box = zone.closest('[jahiatype="module"]') || zone;
+            var form = null;
+            for (var parent = box.parentElement; parent && !form; parent = parent.parentElement) {
+                form = parent.querySelector('form.fmdb-form');
+            }
+            if (!form) {
+                return;
+            }
+            var fit = function () {
+                box.style.maxWidth = form.getBoundingClientRect().width + 'px';
+            };
+            fit();
+            if (window.ResizeObserver) {
+                new ResizeObserver(fit).observe(form);
+            }
+        })(document.currentScript);
+    </script>
 </c:if>

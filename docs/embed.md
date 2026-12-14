@@ -57,6 +57,21 @@ The header is sent on every response of an embed page, including one served from
 applies at once after the site is published, with no cache flush. **No other page gets a header from this module**: the
 pages of the site keep what they send today (on Jahia 8.2.3.7: no `X-Frame-Options`, no CSP).
 
+### The look of the embedded forms
+
+The embed page renders the form alone, not the page around it, so the stylesheet of the site's template set is not
+there: Formidable's own styles give the step bar and the layout, and the fields and buttons keep the browser's look. Two
+more settings, under the same option, give the embed page the look of the site:
+
+| Setting | Value |
+|---|---|
+| **Stylesheets of the embedded forms** | One path on the Jahia server per field, loaded in that order before the module's own stylesheet. With classic-templates: `/modules/classic-templates/dist/assets/style.css`, and the theme module's own `dist/assets/style.css` when the site has one |
+| **Classes around the embedded forms** | The CSS classes of the element around the form, separated by spaces, when the stylesheets style forms only inside such an element. With classic-templates: `ctpl-addon` |
+
+A stylesheet is a path that starts with `/`: another website's address, `//host/...` or anything else is refused by the
+repository and ignored by the embed page. A class is a CSS identifier; anything else is left out. Like the list of websites,
+both are written after the cache: a change applies once the site is published.
+
 ## For the contributor
 
 1. Build the form as usual and publish it. Add only the actions guests can run.
@@ -80,7 +95,9 @@ head of the embed document itself.
         data-form="https://<your jahia host>/cms/render/live/en/sites/<site key>/contents/forms/<form name>.embed.html.ajax"></script>
 ```
 
-The script writes an `iframe` right after itself. Attributes of the `script`:
+The script writes an `iframe` right after itself, and adds `includeJavascripts=true` to the address: on an `.ajax` address
+Jahia writes the scripts the form asked for (its CAPTCHA, the PDF copy button, personalization) only when the request
+carries that parameter. An `iframe` written by hand must carry it too, or a form with a CAPTCHA cannot be submitted. Attributes of the `script`:
 
 | Attribute | |
 |---|---|
@@ -112,19 +129,20 @@ values) stay inside it.
 | | |
 |---|---|
 | `fmdb_form/html/form.embed.jsp` | The `embed` view of `fmdb:form`: a full document (`<html lang>`, title of the form, `noindex`) around Formidable's own `default` view, `css/embed.css` (a stylesheet, not an inline `<style>`) and `embed-frame.js`. The view is hidden from the view picker (`form.embed.properties`, `visible=false`), so an editor cannot choose it for a form placed on a page |
-| `EmbedFilter` | A render filter at priority -3: before and after Jahia's cache filters (16, 16.5), so it runs on cache hits. For the main resource of a form rendered with the `embed` view only: sets the `Content-Security-Policy` header, fills the list of hosts into the page, and moves the scripts Jahia put before the doctype into the head (without it the browser renders in quirks mode) |
+| `EmbedFilter` | A render filter at priority -3: before and after Jahia's cache filters (16, 16.5), so it runs on cache hits. For the main resource of a form rendered with the `embed` view only: sets the `Content-Security-Policy` header, fills the list of hosts into the page, writes the site's stylesheets and the classes around the form, and moves the scripts Jahia put before the doctype into the head (without it the browser renders in quirks mode), deferred so they run once the form is in the page |
 | `EmbedPolicy` | Origin validation and the header (`frame-ancestors 'self' <hosts>`), pure and unit-tested |
+| `EmbedLook` | Validation of the stylesheet paths and class names and the markup that carries them, pure and unit-tested |
 | `javascript/embed-frame.js` | In the iframe: posts the height (`ResizeObserver`) and the submission to the host page, `postMessage` with the host's origin as target, never `*` |
 | `javascript/embed.js` | In the host page: builds the iframe, accepts a message only from the form's origin **and** from the iframe's own window, resizes, sets the title, dispatches the event |
-| `fmdbemb:embedSettings` | A mixin on the site (`jnt:virtualsite`) with the multiple string `allowedHosts`, each value matching an origin pattern in the CND |
+| `fmdbemb:embedSettings` | A mixin on the site (`jnt:virtualsite`) with the multiple string `allowedHosts`, each value matching an origin pattern in the CND, the multiple string `stylesheets` (paths that start with `/`) and the string `rootClasses` |
 
 The iframe's script finds the host that frames it from the browser (`location.ancestorOrigins`) or the referrer, and sends to
 it only if it is on the list. When it cannot tell (Firefox with a `no-referrer` policy), it sends to each address of the list in turn: the browser
 delivers the message only to the matching origin.
 
 Security decisions: the module has no Action, no servlet and writes nothing, so it has no CSRF surface of its own (the
-embed page and the scripts are `GET`, the submission is Formidable's `form-submit`, unchanged); the embed page reads one
-property of the site node and nothing else; no user input reaches the header (only values that pass the origin check).
+embed page and the scripts are `GET`, the submission is Formidable's `form-submit`, unchanged); the embed page reads three
+properties of the site node and nothing else; no user input reaches the header (only values that pass the origin check).
 
 ## Content Security Policy and script integrity
 
@@ -146,10 +164,12 @@ property of the site node and nothing else; no user input reaches the header (on
 |---|---|
 | The frame is empty or shows the browser's "refused to connect" page | The host page's origin is not in **Websites allowed to embed the forms**, or the site was not published after the change. The browser console says `Framing '...' violates the following Content Security Policy directive` |
 | 404 on the embed address | The form is not published, the module is not enabled on the site, or the address ends `.embed.html` without `.ajax` |
-| The form shows but cannot be submitted | It needs the visitor to sign in (see above), or its CAPTCHA provider does not accept the host's domain |
-| The form looks plainer than on the site | The embed page loads Formidable's own styles and the form's *Custom CSS*, not the template set's stylesheet (the page around the form is not rendered). Style it with the form's own CSS |
+| The form shows but cannot be submitted | It needs the visitor to sign in (see above), its CAPTCHA provider does not accept the host's domain, or the iframe was written by hand without `includeJavascripts=true` (the console says the captcha widget is not available) |
+| The form looks plainer than on the site | The site's stylesheets are not set: see [The look of the embedded forms](#the-look-of-the-embedded-forms) |
 | The iframe does not resize | The host's `Content-Security-Policy` blocks the script, or a script on the host page removed the iframe |
 | A redirect action | The redirect happens inside the iframe, the host page does not move |
 
 Checked on Jahia 8.2.3.7 and Formidable 0.6.0: the header on a first and a cached response, the iframe on another origin
-(resize, submission, event on the host), a host not on the list refused by the browser.
+(resize, submission, event on the host), a host not on the list refused by the browser. 0.1.1 checked on Jahia 8.2.3.11 and
+Formidable 0.6.0 (Jahia Cloud, classic-templates): a three-step form with a Turnstile CAPTCHA submitted from a page on
+another origin, the PDF copy link shown, the site's look applied.

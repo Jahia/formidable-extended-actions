@@ -37,6 +37,17 @@ class CaseFlowTest {
     private final Actor alice = new Actor("alice", Set.of("/groups/users"));
     private final Actor boss = new Actor("boss", Set.of("/groups/managers"));
     private final Actor clerk = new Actor("clerk", Set.of("/sites/shop/groups/operations"));
+    @Test
+    void theApplicantCannotApproveWhenTheApprovalStepForgotItsFlag() throws Exception {
+        // step 1 announces an approval, but step 2 was saved without "Approval step"
+        StepConfig unflagged = new StepConfig("loan", "LN", 2, "managers", "operations", "page-3", false, true, false,
+                false, "", "");
+        Actor bossWhoApplies = new Actor("boss", Set.of("/groups/managers"));
+        String ref = flow.submit(submission(first, bossWhoApplies, null, Map.of()), SETTINGS).caseRecord().ref();
+        Refusal refusal = assertThrows(Refusal.class, () -> flow.submit(submission(unflagged, bossWhoApplies, ref, Map.of()), SETTINGS));
+        assertEquals(403, refusal.status());
+    }
+
     private final Actor stranger = new Actor("mallory", Set.of("/groups/users", "/groups/marketing"));
 
     @BeforeEach

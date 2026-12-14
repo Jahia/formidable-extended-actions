@@ -402,12 +402,12 @@ public class CaseViews {
      * @param step  the step of the form
      * @param actor the user
      * @return whether the case exists, is of the step's process, is not over, waits at this step and group, and the user
-     *         is not its applicant when the step is an approval
+     *         is not its applicant when the step or the case status is an approval
      */
     static boolean caseIsOpenFor(CaseRecord found, StepConfig step, Actor actor) {
         return found != null && found.caseType().equals(step.caseType()) && !found.status().terminal()
                 && found.currentStep() == step.stepIndex() && found.waitingGroup().equals(step.group())
-                && !(step.approval() && found.applicant().equals(actor.username()));
+                && !((step.approval() || found.status() == CaseStatus.WAITING_APPROVAL) && found.applicant().equals(actor.username()));
     }
 
     /**

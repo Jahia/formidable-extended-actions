@@ -2,6 +2,14 @@
 
 ## 0.1.1 (unreleased)
 
+### New features
+
+* **Review** - the Page Builder shows a form's **Actions on approval** in a zone under the form, like Formidable's own
+  zone of the actions on submission: the actions in run order, each one selectable, the button that adds one, and a
+  call-out when the list is empty. Until now that list was reachable from the content tree only, so an editor looking
+  at the form in the Page Builder saw the actions on submission and no sign of a CRM action waiting for approval. Edit
+  mode only; preview and live are unchanged.
+
 ## 0.1.0 (2026-12-14)
 
 First release of `formidable-extended-actions`: the form actions that no longer live in the Formidable core repository

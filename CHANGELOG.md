@@ -10,6 +10,13 @@
   at the form in the Page Builder saw the actions on submission and no sign of a CRM action waiting for approval. Edit
   mode only; preview and live are unchanged.
 
+### Compatibility
+
+* The UI extensions are built with `@jahia/vite-federation-plugin` 0.2 and Vite 8, and take React, i18next and
+  `@jahia/ui-extender` from app-shell 4 instead of bundling them. The five modules that have one (content, the three CRMs
+  and review) declare `app-shell=4.0` in `Jahia-Depends` and no longer start on an earlier app-shell. App-shell 4.0 runs on every
+  Jahia 8.2.2.0 or later.
+
 ## 0.1.0 (2026-12-14)
 
 First release of `formidable-extended-actions`: the form actions that no longer live in the Formidable core repository

@@ -12,7 +12,7 @@
     <packaging>bundle</packaging>
     <description>Formidable Review - a reviewer approves or rejects each submitted answer, and only the approved ones go on to the CRM or ERP actions; a GraphQL extension and a jContent screen on the Results page</description>
     <properties>
-        <jahia-depends>formidable-engine=0.6,graphql-dxm-provider</jahia-depends>
+        <jahia-depends>formidable-engine=0.6,graphql-dxm-provider,app-shell=4.0</jahia-depends>
     </properties>
 
     <dependencies>

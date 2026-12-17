@@ -1,0 +1,10 @@
+# Do not edit - Configuration file provided by module, any change will be lost
+formidable-drafts:
+  description: Can save, load and delete a Formidable form draft
+  metadata:
+    visible: false
+  auto_apply:
+    - origin: hosted
+  grants:
+    - api: formidable-drafts
+      node: none

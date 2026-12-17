@@ -1,0 +1,10 @@
+# Do not edit - Configuration file provided by module, any change will be lost
+formidable-offline:
+  description: Can ask who the signed-in person is and whether a Formidable form can be offline
+  metadata:
+    visible: false
+  auto_apply:
+    - origin: hosted
+  grants:
+    - api: formidable-offline
+      node: none

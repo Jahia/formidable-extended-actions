@@ -1,0 +1,14 @@
+{
+	"name": "formidable-offline",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "node --test \"src/test/javascript/*.test.mjs\""
+	},
+	"devDependencies": {
+		"fake-indexeddb": "^6.0.0",
+		"jsdom": "^26.1.0"
+	},
+	"packageManager": "yarn@4.12.0"
+}

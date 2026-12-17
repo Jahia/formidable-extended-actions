@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A role that reviews the answers of a form and nothing else: it opens jContent and the Formidable Results screen,
+     reads the site, and holds the review permission. It writes no content. Grant it to a group on the site.
+     The permission (permissions.xml) is imported before this role; the other order leaves the grant empty. -->
+<roles jcr:primaryType="jnt:roles"
+       xmlns:jcr="http://www.jcp.org/jcr/1.0"
+       xmlns:j="http://www.jahia.org/jahia/1.0"
+       xmlns:jnt="http://www.jahia.org/jahia/nt/1.0">
+
+    <form-results-reviewer jcr:primaryType="jnt:role"
+                           jcr:mixinTypes="mix:title"
+                           j:roleGroup="edit-role"
+                           j:privilegedAccess="true"
+                           j:permissionNames="api-access jcr:read_default jcr:read_live formidableReviewResults">
+        <j:translation_en jcr:description="Reviews the answers of the forms of a site: approves or rejects them, assigns them, and runs the actions on approval. Writes no content."
+                          jcr:language="en"
+                          jcr:primaryType="jnt:translation"
+                          jcr:title="Form Results Reviewer"/>
+        <j:translation_fr jcr:description="Relit les r&#233;ponses des formulaires d'un site : les approuve ou les rejette, les assigne et lance les actions &#224; l'approbation. N'&#233;crit aucun contenu."
+                          jcr:language="fr"
+                          jcr:primaryType="jnt:translation"
+                          jcr:title="Relecteur des r&#233;sultats de formulaire"/>
+        <j:translation_pt jcr:description="Revê as respostas dos formulários de um site: aprova-as ou rejeita-as, atribui-as e executa as ações na aprovação. Não escreve conteúdo."
+                          jcr:language="pt"
+                          jcr:primaryType="jnt:translation"
+                          jcr:title="Revisor dos resultados de formulário"/>
+        <currentSite-access jcr:primaryType="jnt:externalPermissions"
+                            j:permissionNames="jContentAccess jContentAccordions formidableReviewResults"
+                            j:path="currentSite"/>
+    </form-results-reviewer>
+</roles>

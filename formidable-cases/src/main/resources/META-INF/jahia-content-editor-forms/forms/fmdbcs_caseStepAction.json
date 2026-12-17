@@ -1,0 +1,28 @@
+{
+	"nodeType": "fmdbcs:caseStepAction",
+	"priority": 2.0,
+	"sections": [
+		{
+			"name": "content",
+			"fieldSets": [
+				{
+					"name": "<main>",
+					"fields": [
+						{ "name": "caseType", "rank": 1.0 },
+						{ "name": "refPrefix", "rank": 2.0 },
+						{ "name": "stepIndex", "rank": 3.0 },
+						{ "name": "stepGroup", "rank": 4.0 },
+						{ "name": "mayReadEarlierSteps", "rank": 5.0 },
+						{ "name": "shownToApplicant", "rank": 6.0 },
+						{ "name": "approvalStep", "rank": 7.0 },
+						{ "name": "decisionField", "rank": 8.0 },
+						{ "name": "commentField", "rank": 9.0 },
+						{ "name": "nextStepGroup", "rank": 10.0 },
+						{ "name": "nextStepPage", "rank": 11.0 },
+						{ "name": "nextStepIsApproval", "rank": 12.0 }
+					]
+				}
+			]
+		}
+	]
+}

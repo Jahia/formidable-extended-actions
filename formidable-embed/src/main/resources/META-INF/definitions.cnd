@@ -1,0 +1,11 @@
+<jnt = 'http://www.jahia.org/jahia/nt/1.0'>
+<fmdbemb = 'http://www.jahia.org/jahia/fmdbemb/mix/1.0'>
+
+// The websites that may show this site's forms in an iframe. Each value is an origin, scheme and host and an optional
+// port, with no path: https://www.example.com, https://www.example.com:8443, or http://localhost:9000 for a test.
+// The constraint is checked by the repository for every writer (the editor, GraphQL, a script); the embed filter
+// checks the value again before it writes it into a Content-Security-Policy header.
+[fmdbemb:embedSettings] mixin
+ extends = jnt:virtualsite
+ itemtype = options
+ - allowedHosts (string) multiple indexed=no < 'https://[A-Za-z0-9.-]+(:[0-9]{1,5})?', 'http://localhost(:[0-9]{1,5})?'

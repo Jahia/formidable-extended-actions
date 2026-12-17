@@ -5,9 +5,11 @@
 	"type": "module",
 	"workspaces": [
 		"formidable-content",
+		"formidable-review",
 		"formidable-salesforce",
 		"formidable-hubspot",
-		"formidable-efficy"
+		"formidable-efficy",
+		"formidable-offline"
 	],
 	"scripts": {
 		"build": "yarn check:forms && yarn workspaces foreach --all --topological run build",

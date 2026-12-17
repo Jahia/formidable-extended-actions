@@ -9,10 +9,10 @@
     <!-- org.jahia.community.modules: an unsigned build starts on Jahia Enterprise (no Jahia-Signature needed). -->
     <groupId>org.jahia.community.modules</groupId>
     <artifactId>formidable-extended-actions</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.1-SNAPSHOT</version>
     <name>Formidable Extended Actions</name>
     <packaging>pom</packaging>
-    <description>Formidable Extended Actions - custom form actions for Formidable, shipped outside the core release as independent Jahia modules, one per action family: formidable-accounts (Create account, Sign in), formidable-content (Create content), formidable-redirect (Redirect), formidable-salesforce, formidable-hubspot and formidable-efficy (the CRM connectors). Install only the families you use.</description>
+    <description>Formidable Extended Actions - custom form actions for Formidable, shipped outside the core release as independent Jahia modules, one per action family: formidable-accounts (Create account, Sign in), formidable-content (Create content), formidable-redirect (Redirect), formidable-pdf (PDF copy), formidable-flight-check (Flight number check, a field action), formidable-drafts, formidable-offline, formidable-embed, formidable-confidential, formidable-cases and formidable-review (the form extensions: drafts, offline use, embedding, Sensitive switch, multi-party cases, review of answers before the CRM actions), formidable-salesforce, formidable-hubspot and formidable-efficy (the CRM connectors). Install only the families you use.</description>
     <licenses>
         <license>
             <name>GNU General Public License</name>
@@ -26,14 +26,22 @@
         </license>
     </licenses>
 
-    <!-- Six independent bundles: no module depends on another one, and none imports a package of another. -->
+    <!-- Fourteen independent bundles: no module depends on another one, and none imports a package of another. -->
     <modules>
         <module>formidable-accounts</module>
         <module>formidable-content</module>
         <module>formidable-redirect</module>
+        <module>formidable-pdf</module>
+        <module>formidable-flight-check</module>
+        <module>formidable-drafts</module>
+        <module>formidable-embed</module>
+        <module>formidable-confidential</module>
+        <module>formidable-cases</module>
+        <module>formidable-review</module>
         <module>formidable-salesforce</module>
         <module>formidable-hubspot</module>
         <module>formidable-efficy</module>
+        <module>formidable-offline</module>
     </modules>
 
     <properties>
@@ -43,7 +51,7 @@
         <!-- The Formidable core these modules extend (the SPI org.jahia.modules.formidable.engine.api, with the contextual
              action extension point of Jahia/formidable#406). Install it first: mvn -pl formidable-engine -am install
              in a Formidable checkout. -->
-        <formidable.engine.version>0.6.0-SNAPSHOT</formidable.engine.version>
+        <formidable.engine.version>0.6.0</formidable.engine.version>
         <graphql-dxm-provider.version>3.5.1</graphql-dxm-provider.version>
         <graphql-java-annotations.version>21.1</graphql-java-annotations.version>
         <javax.inject.version>1</javax.inject.version>

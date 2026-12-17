@@ -1,12 +1,105 @@
 # Changelog
 
-## 0.1.0 (unreleased)
-
-First release of `formidable-extended-actions`: the form actions that no longer live in the Formidable core repository
-(`Jahia/formidable`), gathered in one repository as six independent modules, one per action family. Node types, properties,
-PIDs, GraphQL fields, selector types and module ids are those of the separate modules.
+## 0.1.1 (unreleased)
 
 ### New features
+
+* **Review** - the Page Builder shows a form's **Actions on approval** in a zone under the form, like Formidable's own
+  zone of the actions on submission: the actions in run order, each one selectable, the button that adds one, and a
+  call-out when the list is empty. Until now that list was reachable from the content tree only, so an editor looking
+  at the form in the Page Builder saw the actions on submission and no sign of a CRM action waiting for approval. Edit
+  mode only; preview and live are unchanged.
+
+## 0.1.0 (2026-12-14)
+
+First release of `formidable-extended-actions`: the form actions that no longer live in the Formidable core repository
+(`Jahia/formidable`), gathered in one repository as independent modules, one per family. Node types, properties,
+PIDs, GraphQL fields, selector types and module ids are those of the separate modules.
+
+### Compatibility
+
+* **Built against the released `formidable-engine` 0.6.0.** The modules were written against a pre-release build whose
+  API changed before the release: `PageLinks.pathOf` became `urlOf`, `RedirectTargets.pathOfReferer` became
+  `pathOnServer`, `consumesSensitiveValues()` became `sensitiveFieldsConsumed()`, and `VisitorMessages`,
+  `RedirectTargets.returnPath` and the visitor text of a refusal are gone. On 0.6.0 the Create account and Sign in
+  actions failed to start (`NoSuchMethodError`). Accounts, Content and Redirect are ported; a refusal now shows the
+  form's own error message, since the engine sends no text with a failed action.
+
+### New features
+
+* **Drafts** - a new module (`formidable-drafts`, form mixin `fmdbdrmix:drafts`) lets a visitor leave a form and come
+  back: answers kept in the browser as they type, and a Save and continue later button that keeps a draft on the server
+  (one per signed-in user and form, restored automatically; for a guest a secret resume link with the token in the URL
+  fragment, which can be e-mailed under rate limits). Passwords, sensitive fields, files and hidden inputs are never
+  kept; drafts are deleted on submission and after `retentionDays` (default 30,
+  `org.jahia.modules.formidable.drafts.cfg`). The e-mailed link uses the configured origin whose host serves the page
+  (`resumeLinkOrigin` takes a comma-separated list); a host with none is not offered the e-mail. See [docs/drafts.md](docs/drafts.md).
+* **Offline forms** - a new module (`formidable-offline`, form mixin `fmdboffmix:offline`, **Available offline**) lets a
+  signed-in person open a long form once and fill it on a device with no network. Only for a form that requires sign-in
+  (`fmdbmix:authenticatedOnlyForm`) and has no CAPTCHA; the block is added on the live site only. A service worker (served by
+  the module, registered with the scope of the one page, and answering only that page) keeps the page; the answers and attached
+  files wait in the browser (IndexedDB), restored on an offline reload, with a visible list "N answers waiting to be sent".
+  Back online the person **loads** a waiting answer into the form (only when the server confirms they are the person who saved
+  it; a stepped form goes to its last step), checks it and **submits it as usual**, so every server check and action applies:
+  an ended session keeps the answer and asks to sign in, a refusal keeps it with the message, a failure that may have run
+  actions keeps it as "may have been partly sent" and asks a confirmation. Passwords, Sensitive fields and hidden inputs are never
+  kept. When the owner endpoint answers anything but its own 200, nothing of the device is restored or listed. The cache is per
+  signed-in person; another person signing in on the browser deletes the previous person's cached pages, and their answers too
+  when the form has "Delete waiting answers at sign-out" on (the default). Limits in age and size, and the sign-in and sign-out
+  paths, in `org.jahia.modules.formidable.offline.cfg`. See [docs/offline.md](docs/offline.md).
+  Run in Chromium, Firefox and WebKit. The page notices a connection that comes back without an `online` event
+  (Firefox), and a browser that cannot store an attached file in IndexedDB (WebKit) keeps the text and asks the person to
+  attach the file again. A server that stops answering (a weak network, a paused server: the device still says it is
+  online) no longer leaves the page blank or the form empty: the worker answers the page's kept files at once and gives up
+  quickly on the ones it does not keep, and the page treats a server silent for 5 seconds as offline (answers kept, Submit
+  queued), asking again every 15 seconds. While the device is online, the kept page opens only when the server confirmed its
+  owner within the last 30 minutes, and answers in progress come back only in a tab that confirmed its owner, so a shared browser
+  never shows a previous person's page or answers to the next one. A waiting answer loaded in one tab is read again before it
+  fills the form, and the other tabs redraw their list. A visitor who is not signed in sees only the line asking to sign in, without an empty
+  frame below it.
+* **Embed a form on another website** - a new module (`formidable-embed`) serves one form as a bare page for an iframe
+  at `<form path>.embed.html.ajax`, sends `Content-Security-Policy: frame-ancestors 'self' <allowed websites>` on those
+  responses only (also from Jahia's cache), and ships `embed.js` for the host page (the iframe takes the form's title,
+  its height follows the form, a `formidable:submitted` event fires on the iframe). The allowed websites are a setting
+  of the site (`fmdbemb:embedSettings`, `allowedHosts`, origins only, `http` for localhost only). Guest forms only:
+  browsers block third-party cookies. See [docs/embed.md](docs/embed.md).
+* **Review of answers** - a new module (`formidable-review`) lets a reviewer approve or reject each answer of a form
+  before it goes on. A form mixin (`fmdbrvmix:approvalActions`) adds a second list, **Actions on approval**, for the CRM
+  or ERP actions: they run once, with the stored values, when an answer is approved, and never when it is rejected; a
+  failed action is shown with its error and can be run again, one that succeeded never runs twice; a slow action holds up only its own answer. The answers get a
+  status (new, in review, approved, rejected), an assignee, notes and the reviewer's name. A reviewer needs the
+  permission `formidableReviewResults` (role **Form results reviewer**) on the site and the right to read the form's
+  results: answers are read with the reviewer's own session, and a system session writes the review fields only after
+  that read. Each action on approval runs in a guest session of its own, with the guest as the current user; actions that need the visitor who submitted
+  (Create content, accounts, redirects, Save to JCR) are refused with a recorded message. A GraphQL extension (`formidableReview`) and a
+  **Review answers** button on the Results page (English, French, Portuguese). An action that needs a sensitive value
+  cannot wait for approval. See [docs/review.md](docs/review.md).
+* **Sensitive switch** - a new module (`formidable-confidential`) adds a Sensitive switch (`fmdbcfmix:sensitive`) to a
+  field. The value is checked, then never stored, mailed, logged or sent to analytics or jExperience; only an action
+  that opts in (Create account, Sign in) receives it, and nobody can read it after the submission. File, hidden,
+  consent and password fields are not offered. See [docs/confidential.md](docs/confidential.md).
+* **Cases** - a new module (`formidable-cases`) for multi-party processes: a Case step form action (case type, step
+  position, allowed group, next group and page, approval, may read earlier steps) makes step 1 create a case and later
+  steps, filled by other groups, add to it; the server checks the group and that the case is at that step, and the applicant never decides their own case waiting for
+  approval, whatever the step's settings. A Case summary
+  field shows the earlier steps the user may read, and a My applications component lists the user's cases and the cases
+  waiting for the user's groups, never from the HTML cache. Cases are visitor data written to `live`, not published;
+  mails to the next group and to the applicant use only the origin set in `org.jahia.modules.formidable.cases.cfg`. See
+  [docs/cases.md](docs/cases.md).
+* **Flight number check** - a new field action (`fmdbflt:flightCheckAction`, module `formidable-flight-check`) checks
+  a flight number as the visitor leaves the field and at submission: against the site's own airline schedule
+  (`ownFlights`, empty by default) or AeroDataBox through RapidAPI (the operator's key in
+  `org.jahia.modules.formidable.flightcheck.cfg`). With the flight date given, the page fills the departure and arrival
+  airports into the fields the contributor picked and says the route. AeroDataBox is asked for the flight departing on
+  that date. See [docs/flight-check.md](docs/flight-check.md).
+* **Demo** - `demo/skylantern-forms`: a Formidable demo site seeded by script (contact, event registration with
+  jExperience prefill, a three-step baggage claim with the flight check and the PDF copy), sample answers spread over
+  four weeks, and a copy of the claim form restyled by its Custom CSS (Formidable's tokens, then layout).
+
+* **PDF copy** - a new action (`fmdbpdf:pdfCopyAction`, module `formidable-pdf`) gives the visitor a PDF of what
+  they submitted, with a reference and the time of the submission. A download button appears with the confirmation
+  message, once every action of the form succeeded. The copy is kept in memory for 30 minutes by default
+  (`org.jahia.modules.formidable.pdf.cfg`) and nothing is written to the repository. See [docs/pdf.md](docs/pdf.md).
 
 * **Accounts** - `signInBackOfficeAccounts` (off by default) lets the Sign in action sign in back-office accounts by their
   user name, for instances where they have neither a second factor nor SSO on the platform's login (a demonstration).

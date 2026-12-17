@@ -1,0 +1,114 @@
+{
+    "review": {
+        "action": {
+            "label": "Rever respostas",
+            "title": "Aprovar ou rejeitar as respostas do formulário selecionado antes de seguirem"
+        },
+        "dialog": {
+            "title": "Revisão das respostas",
+            "close": "Fechar"
+        },
+        "filter": {
+            "label": "Filtrar por estado",
+            "all": "Todas",
+            "new": "Novas",
+            "inReview": "Em revisão",
+            "approved": "Aprovadas",
+            "rejected": "Rejeitadas"
+        },
+        "status": {
+            "new": "Nova",
+            "inReview": "Em revisão",
+            "approved": "Aprovada",
+            "rejected": "Rejeitada"
+        },
+        "actionState": {
+            "pending": "Ainda não executada",
+            "running": "Em curso",
+            "success": "Concluída",
+            "error": "Falhou"
+        },
+        "empty": "Nenhuma resposta para rever aqui.",
+        "table": {
+            "date": "Enviada",
+            "status": "Estado",
+            "assignee": "Atribuída a",
+            "open": "Abrir",
+            "rowsPerPage": "Respostas por página",
+            "of": "de",
+            "total": "{{count}} resposta",
+            "total_plural": "{{count}} respostas"
+        },
+        "detail": {
+            "select": "Selecione uma resposta para a rever.",
+            "title": "Resposta",
+            "close": "Fechar a resposta",
+            "formProblemTitle": "O formulário não está publicado",
+            "formNotPublished": "Publique o formulário para ver as suas ações na aprovação e aprovar respostas.",
+            "assignedTo": "Atribuída a {{user}}",
+            "decidedBy": "Decidida por {{user}}, {{date}}",
+            "answer": "Valores enviados",
+            "files": "Ficheiros enviados",
+            "actionsTitle": "Ações na aprovação",
+            "reviewTitle": "A sua decisão",
+            "notes": "Notas",
+            "notesPlaceholder": "Notas para o registo (opcional)",
+            "approve": "Aprovar",
+            "reject": "Rejeitar",
+            "assignTitle": "Atribuir",
+            "assignToMe": "Atribuir a mim",
+            "release": "Libertar",
+            "assigneeLabel": "Nome de utilizador a quem atribuir",
+            "assigneePlaceholder": "Nome de utilizador",
+            "assign": "Atribuir"
+        },
+        "error": {
+            "title": "O pedido foi recusado",
+            "codes": {
+                "denied": "Permissão negada",
+                "invalid": "O pedido não é válido",
+                "invalidUsername": "Nome de utilizador inválido",
+                "invalidStatus": "Estado desconhecido: use new, inReview, approved ou rejected",
+                "invalidDecision": "Uma decisão é approved ou rejected",
+                "notesTooLong": "As notas estão limitadas a {{max}} caracteres",
+                "decisionFinal": "Esta resposta já foi decidida: uma decisão é definitiva",
+                "changedElsewhere": "A resposta foi alterada por outra pessoa: volte a carregá-la e tente de novo",
+                "formNotPublished": "O formulário não está publicado: publique-o e depois aprove a resposta",
+                "onlyApprovedRetry": "Só uma resposta aprovada tem ações para executar de novo",
+                "assigneeCannotReview": "Este utilizador não pode rever as respostas do site",
+                "repository": "A revisão não conseguiu ler ou escrever as respostas"
+            }
+        },
+        "actions": {
+            "none": "Este formulário não tem ações na aprovação: aprovar apenas regista a decisão.",
+            "needsSensitive": "Precisa de um valor sensível, nunca guardado: esta ação não pode ser executada após o envio.",
+            "noHandler": "Nenhum módulo instalado executa este tipo de ação.",
+            "ran": "Última execução em {{date}} por {{user}}, tentativa {{attempts}}.",
+            "retry": "Executar de novo as ações falhadas",
+            "blockedTitle": "Uma ação não pode esperar pela aprovação",
+            "blocked": "{{names}} não pode ser executada na aprovação: precisa de um valor sensível que não é guardado, ou do visitante que enviou o formulário. Mova-a para as ações do formulário, que são executadas no envio.",
+            "dependsOnSubmitter": "Precisa do visitante que enviou o formulário (uma conta, um redirecionamento, um conteúdo criado em seu nome, uma segunda resposta guardada): esta ação não pode ser executada na aprovação.",
+            "willRun": "A aprovação executa esta ação, uma única vez.",
+            "willRun_plural": "A aprovação executa estas {{count}} ações por ordem, uma única vez."
+        },
+        "notice": {
+            "title": "A saber",
+            "busy": "Outro revisor está a executar neste momento uma ação desta resposta. Esta chamada parou aí: volte a carregar a resposta daqui a pouco e execute de novo as ações falhadas, se ainda houver."
+        },
+        "confirm": {
+            "approvedTitle": "Aprovar esta resposta?",
+            "approved": "A aprovação é definitiva. Executa as ações na aprovação do formulário, por ordem, e o que enviam sai.",
+            "rejectedTitle": "Rejeitar esta resposta?",
+            "rejected": "A rejeição é definitiva. Nenhuma ação é executada.",
+            "yes": "Confirmar",
+            "cancel": "Cancelar"
+        },
+        "runMessage": {
+            "dependsOnSubmitter": "Esta ação precisa do visitante que enviou o formulário (uma conta, um redirecionamento, um conteúdo criado em seu nome ou uma segunda resposta guardada): não pode ser executada na aprovação.",
+            "needsSensitive": "Esta ação precisa de um valor sensível, nunca guardado: não pode ser executada na aprovação.",
+            "noHandler": "Nenhum módulo instalado executa este tipo de ação.",
+            "guestCannotRead": "A ação ou o seu formulário não pode ser lido como visitante: a ação não pode ser executada na aprovação.",
+            "repository": "A revisão não conseguiu ler ou escrever as respostas"
+        }
+    }
+}

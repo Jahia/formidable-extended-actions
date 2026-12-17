@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Who may review the answers of a form: list them, approve, reject, assign. The server checks it on the site node
+     before any review field is written. Under site-admin, so site administrators hold it; the Form results reviewer
+     role grants it to others. -->
+<permissions xmlns:jcr="http://www.jcp.org/jcr/1.0">
+    <site-admin jcr:primaryType="jnt:permission">
+        <formidableReviewResults jcr:primaryType="jnt:permission"/>
+    </site-admin>
+</permissions>

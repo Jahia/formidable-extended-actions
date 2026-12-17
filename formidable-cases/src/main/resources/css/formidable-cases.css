@@ -1,0 +1,18 @@
+/* Formidable Cases: the Case summary field and the My applications component. Colours follow the page (currentColor,
+   inherit); lines use a neutral grey with enough contrast on white and on dark pages. */
+.fmdbcs-summary, .fmdbcs-applications { margin: 1rem 0; }
+.fmdbcs-heading, .fmdbcs-subtitle { font-weight: 600; }
+.fmdbcs-steps { margin: 0; padding-left: 1.25rem; }
+.fmdbcs-step { margin: 0 0 1rem; }
+.fmdbcs-step-title { margin: 0 0 .25rem; font-weight: 600; }
+.fmdbcs-decision { margin: 0 0 .25rem; font-style: italic; }
+.fmdbcs-answers { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; gap: .25rem 1rem; margin: 0; }
+.fmdbcs-answers dt { font-weight: 600; }
+.fmdbcs-answers dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fmdbcs-refused { margin: .5rem 0; padding: .5rem .75rem; border: 1px solid currentColor; border-radius: .25rem; }
+.fmdbcs-table { width: 100%; border-collapse: collapse; }
+.fmdbcs-table th, .fmdbcs-table td { text-align: left; padding: .5rem; border-bottom: 1px solid #767676; }
+.fmdbcs-table a { text-decoration: underline; }
+.fmdbcs-authoring { padding: .5rem .75rem; border: 1px dashed currentColor; border-radius: .25rem; }
+.fmdbcs-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (forced-colors: active) { .fmdbcs-table th, .fmdbcs-table td { border-bottom-color: CanvasText; } }

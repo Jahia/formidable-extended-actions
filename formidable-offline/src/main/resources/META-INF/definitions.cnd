@@ -1,0 +1,20 @@
+<nt = 'http://www.jcp.org/jcr/nt/1.0'>
+<mix = 'http://www.jcp.org/jcr/mix/1.0'>
+<jnt = 'http://www.jahia.org/jahia/nt/1.0'>
+<jmix = 'http://www.jahia.org/jahia/mix/1.0'>
+<fmdbmix = 'http://www.jahia.org/jahia/fmdb/mix/1.0'>
+<fmdboffmix = 'http://www.jahia.org/jahia/fmdboff/mix/1.0'>
+
+// Formidable Offline: makes a form available offline. The mixin attaches with `extends` to fmdbmix:formRoot, the engine's
+// marker of a form root (fmdb:form takes it as a supertype), so it is offered on every form without this module naming the
+// type formidable-elements declares. Both options are read at render time by the page script's settings block.
+// keepFiles: the attached files are kept in the browser with the answer (off: a file is never kept, and the person
+// attaches it again when the answer is sent).
+// clearOnSignOut: the answers waiting on a device are deleted when the person signs out from the page, after a
+// confirmation (off: they stay until they are sent or the retention ends).
+// A form with a CAPTCHA is never offline whatever this mixin says: the token needs the network when the answer is sent.
+[fmdboffmix:offline] mixin
+ extends = fmdbmix:formRoot
+ itemtype = content
+ - keepFiles (boolean) = true autocreated indexed=no
+ - clearOnSignOut (boolean) = true autocreated indexed=no

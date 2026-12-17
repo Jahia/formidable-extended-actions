@@ -1,0 +1,88 @@
+<nt = 'http://www.jcp.org/jcr/nt/1.0'>
+<mix = 'http://www.jcp.org/jcr/mix/1.0'>
+<jnt = 'http://www.jahia.org/jahia/nt/1.0'>
+<jmix = 'http://www.jahia.org/jahia/mix/1.0'>
+<fmdbmix = 'http://www.jahia.org/jahia/fmdb/mix/1.0'>
+<fmdbcs = 'http://www.jahia.org/jahia/fmdbcs/nt/1.0'>
+
+// Formidable Cases: a multi-party process is a chain of forms, one form per step, because the required fields of a Formidable
+// form are the same for every user. This action goes on each step form, first in the form's action list.
+// caseType: the key of the process, the same on every step form of one process (a step refuses a case of another type).
+// refPrefix: the letters the case reference starts with (step 1 only), e.g. SR gives SR-2026-000001.
+// stepIndex: the position of this form in the chain; 1 creates the case.
+// stepGroup: the group allowed to fill this step (a global group, else a group of the site). Empty only on step 1: any
+//   signed-in user may then start a case.
+// nextStepGroup / nextStepPage / nextStepIsApproval: who is e-mailed and listed in My applications once this step is done,
+//   the page of the next step's form, and whether that step is an approval. Empty group: this is the last step.
+// approvalStep, decisionField, commentField: the step is an approval; decisionField is the name of a field of this form
+//   whose values are approve and reject, commentField the name of the field holding the reason (optional).
+// mayReadEarlierSteps: the group of this step reads the earlier steps in the Case summary of its page.
+// shownToApplicant: the applicant reads this step's answers in My applications (step 1 always is).
+[fmdbcs:caseStepAction] > jnt:content, fmdbmix:formAction, mix:title
+ - jcr:title (string) = resourceBundle('fmdbcs_caseStepAction') autocreated i18n
+ - caseType (string) mandatory indexed=no < '[a-z0-9-]{1,40}'
+ - refPrefix (string) = 'CASE' autocreated indexed=no < '[A-Z]{1,8}'
+ - stepIndex (long) = '1' autocreated indexed=no < '[1,50]'
+ - stepGroup (string) indexed=no < '[A-Za-z0-9_.-]+'
+ - nextStepGroup (string) indexed=no < '[A-Za-z0-9_.-]+'
+ - nextStepPage (weakreference, picker[type='page']) indexed=no < jnt:page
+ - nextStepIsApproval (boolean) = false autocreated indexed=no
+ - approvalStep (boolean) = false autocreated indexed=no
+ - decisionField (string) indexed=no < '[A-Za-z0-9_.-]+'
+ - commentField (string) indexed=no < '[A-Za-z0-9_.-]+'
+ - mayReadEarlierSteps (boolean) = false autocreated indexed=no
+ - shownToApplicant (boolean) = false autocreated indexed=no
+
+// The Case summary field, on the form of every step after the first. It is a hidden field that carries the case reference
+// (the page is opened with ?case=<reference>: the reference is the only thing that travels to the server, which checks
+// the user, the group and the step again) and, when the step's group may read the earlier steps, shows them above the
+// form. Rendered by the server for each user, never cached.
+[fmdbcs:caseSummary] > jnt:content, fmdbmix:element, fmdbmix:submittableField
+
+// The My applications component: the signed-in user's cases (reference, form, status, date) and the cases waiting for one of
+// their groups, with a link to the step's page. Rendered by the server for each user, never cached.
+// showWaiting: list the cases waiting for the user's groups. maxRows: most cases listed in each list.
+[fmdbcs:myApplications] > jnt:content, fmdbmix:component, mix:title
+ - showWaiting (boolean) = true autocreated indexed=no
+ - maxRows (long) = '50' autocreated indexed=no < '[1,200]'
+
+// Where the cases of a site live: /sites/<site>/formidable-cases/<year>/<reference>, written straight to the live workspace
+// by the Case step action (visitor data, never published) and read only by this module's code after its own checks.
+// ACL inheritance is broken at creation and nothing is granted, so the site's reader role, authors and administrators see
+// nothing in the repository tree. Never edited by hand, hence hidden from the pickers.
+[fmdbcs:casesFolder] > jnt:content, jmix:accessControlled, jmix:hiddenType
+ + * (fmdbcs:yearFolder) = fmdbcs:yearFolder
+
+// One folder per year; lastSeq is the last sequence number given in that year (the reference is PREFIX-YEAR-SEQUENCE).
+[fmdbcs:yearFolder] > jnt:content, jmix:hiddenType
+ - lastSeq (long) indexed=no
+ + * (fmdbcs:case) = fmdbcs:case
+
+// A case. The node name is the reference. applicant is the user name of the person who started it, status one of the
+// five states, currentStep the step that is next to be filled (the last one's when the case is over), waitingGroup and
+// waitingPage who and where, empty when the case is over. applicant, status and waitingGroup stay indexed: the lists
+// are queries on them.
+[fmdbcs:case] > jnt:content, jmix:hiddenType
+ - caseType (string) mandatory indexed=no
+ - applicant (string) mandatory
+ - formTitle (string) indexed=no
+ - language (string) indexed=no
+ - status (string) mandatory < 'inProgress', 'waitingApproval', 'approved', 'rejected', 'completed'
+ - currentStep (long) mandatory indexed=no
+ - waitingGroup (string)
+ - waitingPage (string) indexed=no
+ - createdAt (date) mandatory
+ - updatedAt (date) mandatory
+ + * (fmdbcs:step) = fmdbcs:step
+
+// One filled step, named step-<n>. values is the JSON object of the answers (the fields the form declares, never a
+// sensitive field or a file). decision and comment are those of an approval.
+[fmdbcs:step] > jnt:content, jmix:hiddenType
+ - stepIndex (long) mandatory indexed=no
+ - filledBy (string) mandatory indexed=no
+ - filledAt (date) mandatory indexed=no
+ - formId (string) indexed=no
+ - values (string) indexed=no
+ - decision (string) indexed=no < 'approve', 'reject'
+ - comment (string) indexed=no
+ - applicantVisible (boolean) indexed=no

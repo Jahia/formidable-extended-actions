@@ -1,0 +1,114 @@
+{
+    "review": {
+        "action": {
+            "label": "Relire les réponses",
+            "title": "Approuver ou rejeter les réponses du formulaire sélectionné avant leur transmission"
+        },
+        "dialog": {
+            "title": "Relecture des réponses",
+            "close": "Fermer"
+        },
+        "filter": {
+            "label": "Filtrer par statut",
+            "all": "Toutes",
+            "new": "Nouvelles",
+            "inReview": "En revue",
+            "approved": "Approuvées",
+            "rejected": "Rejetées"
+        },
+        "status": {
+            "new": "Nouvelle",
+            "inReview": "En revue",
+            "approved": "Approuvée",
+            "rejected": "Rejetée"
+        },
+        "actionState": {
+            "pending": "Pas encore lancée",
+            "running": "En cours",
+            "success": "Terminée",
+            "error": "Échec"
+        },
+        "empty": "Aucune réponse à relire ici.",
+        "table": {
+            "date": "Envoyée",
+            "status": "Statut",
+            "assignee": "Assignée à",
+            "open": "Ouvrir",
+            "rowsPerPage": "Réponses par page",
+            "of": "sur",
+            "total": "{{count}} réponse",
+            "total_plural": "{{count}} réponses"
+        },
+        "detail": {
+            "select": "Sélectionnez une réponse pour la relire.",
+            "title": "Réponse",
+            "close": "Fermer la réponse",
+            "formProblemTitle": "Le formulaire n'est pas publié",
+            "formNotPublished": "Publiez le formulaire pour voir ses actions à l'approbation et approuver des réponses.",
+            "assignedTo": "Assignée à {{user}}",
+            "decidedBy": "Décidée par {{user}}, {{date}}",
+            "answer": "Valeurs envoyées",
+            "files": "Fichiers envoyés",
+            "actionsTitle": "Actions à l'approbation",
+            "reviewTitle": "Votre décision",
+            "notes": "Notes",
+            "notesPlaceholder": "Notes pour le dossier (facultatif)",
+            "approve": "Approuver",
+            "reject": "Rejeter",
+            "assignTitle": "Assigner",
+            "assignToMe": "M'assigner",
+            "release": "Libérer",
+            "assigneeLabel": "Identifiant de la personne à assigner",
+            "assigneePlaceholder": "Identifiant",
+            "assign": "Assigner"
+        },
+        "error": {
+            "title": "La demande a été refusée",
+            "codes": {
+                "denied": "Autorisation refusée",
+                "invalid": "La demande n'est pas valide",
+                "invalidUsername": "Nom d'utilisateur invalide",
+                "invalidStatus": "Statut inconnu : utilisez new, inReview, approved ou rejected",
+                "invalidDecision": "Une décision est approved ou rejected",
+                "notesTooLong": "Les notes sont limitées à {{max}} caractères",
+                "decisionFinal": "Cette réponse a déjà été décidée : une décision est définitive",
+                "changedElsewhere": "La réponse a été modifiée par quelqu'un d'autre : rechargez-la et réessayez",
+                "formNotPublished": "Le formulaire n'est pas publié : publiez-le, puis approuvez la réponse",
+                "onlyApprovedRetry": "Seule une réponse approuvée a des actions à relancer",
+                "assigneeCannotReview": "Cet utilisateur ne peut pas relire les réponses du site",
+                "repository": "La relecture n'a pas pu lire ou écrire les réponses"
+            }
+        },
+        "actions": {
+            "none": "Ce formulaire n'a aucune action à l'approbation : approuver enregistre seulement la décision.",
+            "needsSensitive": "Nécessite une valeur sensible, jamais enregistrée : cette action ne peut pas s'exécuter après l'envoi.",
+            "noHandler": "Aucun module installé n'exécute ce type d'action.",
+            "ran": "Dernière exécution le {{date}} par {{user}}, tentative {{attempts}}.",
+            "retry": "Relancer les actions en échec",
+            "blockedTitle": "Une action ne peut pas attendre l'approbation",
+            "blocked": "{{names}} ne peut pas s'exécuter à l'approbation : elle nécessite une valeur sensible qui n'est pas enregistrée, ou le visiteur qui a envoyé le formulaire. Déplacez-la dans les actions du formulaire, qui s'exécutent à l'envoi.",
+            "dependsOnSubmitter": "Nécessite le visiteur qui a envoyé le formulaire (un compte, une redirection, un contenu créé en son nom, une seconde réponse enregistrée) : cette action ne peut pas s'exécuter à l'approbation.",
+            "willRun": "L'approbation lance cette action, une seule fois.",
+            "willRun_plural": "L'approbation lance ces {{count}} actions dans l'ordre, une seule fois."
+        },
+        "notice": {
+            "title": "À savoir",
+            "busy": "Un autre relecteur lance en ce moment une action de cette réponse. Cet appel s'est arrêté là : rechargez la réponse dans un instant, puis relancez les actions en échec s'il en reste."
+        },
+        "confirm": {
+            "approvedTitle": "Approuver cette réponse ?",
+            "approved": "L'approbation est définitive. Elle lance les actions à l'approbation du formulaire, dans l'ordre, et ce qu'elles envoient part.",
+            "rejectedTitle": "Rejeter cette réponse ?",
+            "rejected": "Le rejet est définitif. Aucune action ne se lance.",
+            "yes": "Confirmer",
+            "cancel": "Annuler"
+        },
+        "runMessage": {
+            "dependsOnSubmitter": "Cette action nécessite le visiteur qui a envoyé le formulaire (un compte, une redirection, un contenu créé en son nom ou une seconde réponse enregistrée) : elle ne peut pas s'exécuter à l'approbation.",
+            "needsSensitive": "Cette action nécessite une valeur sensible, jamais enregistrée : elle ne peut pas s'exécuter à l'approbation.",
+            "noHandler": "Aucun module installé n'exécute ce type d'action.",
+            "guestCannotRead": "L'action ou son formulaire n'est pas lisible comme visiteur : l'action ne peut pas s'exécuter à l'approbation.",
+            "repository": "La relecture n'a pas pu lire ou écrire les réponses"
+        }
+    }
+}

@@ -27,7 +27,7 @@ skills (`jahia-osgi-module`, `jahia-dev-osgi-module`, `jahia-osgi-ui-extension`,
   libraries app-shell 4 provides as singletons (React, `react-dom`, `i18next`, `react-i18next`, `@jahia/ui-extender`), with
   a copy of each in `devDependencies` at the version of app-shell 4.0; `dependencies` holds the other runtime libraries
   (`@apollo/client`, Moonstone, `graphql`), shared pooled. `vite.config.ts` holds `exposes` and `outDir` only: no `shared`
-  block. The four UI modules declare `app-shell=4.0` in `Jahia-Depends`: app-shell 3 cannot load a Vite build.
+  block. The five UI modules declare `app-shell=4.0` in `Jahia-Depends`: their peers come from app-shell 4.
 - A `.cfg` bundled in `META-INF/configurations/` starts with `# default configuration`, or it overwrites the operator's copy on
   every deploy. The CRM connections are factory configurations: never bundle one, never write a credential in the repository.
 - Every action that changes content has a CSRF decision; none of these actions is whitelisted (they ride the Formidable submit

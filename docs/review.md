@@ -5,7 +5,7 @@ where Formidable already keeps them (the **Save to JCR** action); this module ad
 second list of actions that run **on approval**, a permission and a role, a GraphQL extension and a screen on the
 **Results** page. It changes nothing in the Formidable core and nothing at submission: an answer with no status is
 **new**, and the actions of the form run as before. Module `formidable-review`, Java and a UI extension (React 18,
-Moonstone). Requires `formidable-engine` 0.6 and `graphql-dxm-provider`.
+Moonstone). Requires `formidable-engine` 0.6, `graphql-dxm-provider` and app-shell 4.0 or later.
 
 ## How it works
 
@@ -187,7 +187,7 @@ full values with the cut ones). Actions are keyed by `actionId`, not `id`, for t
 
 ## Install
 
-Built for Formidable 0.6 (`formidable-engine=0.6` in `Jahia-Depends`), Jahia 8.2.2.0+, Java 17.
+Built for Formidable 0.6 (`formidable-engine=0.6` in `Jahia-Depends`), Jahia 8.2.2.0+, app-shell 4.0+, Java 17.
 
 ```bash
 export JAVA_HOME=$(/usr/libexec/java_home -v 17)

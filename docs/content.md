@@ -8,7 +8,7 @@ own group** is entitled to.
 It is meant for the extranet case: suppliers, partners or members who send briefs, proposals, photos or videos, each into
 the folder of their own company, without ever being given write access to the repository.
 
-Requirements: Jahia **8.2.2.0 or later** and `formidable-engine` 0.6. Nothing else: no configuration file, no CSRF entry, no
+Requirements: Jahia **8.2.2.0 or later**, app-shell 4.0 or later (the selector's React, i18next and ui-extender come from it) and `formidable-engine` 0.6. Nothing else: no configuration file, no CSRF entry, no
 endpoint of its own (the form is submitted through the engine's endpoint). Java package: `org.jahia.modules.formidable.content` (layout at the end of this page). Bundle overview: [README](../README.md).
 
 ## Contents

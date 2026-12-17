@@ -15,7 +15,7 @@ Efficy module on a Jahia that has no Efficy. Five of the families used to be mod
 | `formidable-embed` | Embed a form on another website (an `embed` view, allowed sites, `embed.js`) | `fmdbemb:embedSettings` (mixin on the site) | `org.jahia.modules.formidable.embed` | Jahia 8.2.2.0+, `formidable-engine=0.6` | [docs/embed.md](docs/embed.md) |
 | `formidable-confidential` | Sensitive switch on a field (a mixin, no action) | `fmdbcfmix:sensitive` | none (no Java) | Jahia 8.2.2.0+, `formidable-engine=0.6`, `formidable-elements`, `formidable-extended-inputs` | [docs/confidential.md](docs/confidential.md) |
 | `formidable-cases` | Case step (a form action: steps filled by different groups, approval), Case summary (a field), My applications (a component) | `fmdbcs:caseStepAction`, `fmdbcs:caseSummary`, `fmdbcs:myApplications` | `org.jahia.modules.formidable.cases` | Jahia 8.2.2.0+, `formidable-engine=0.6`, `formidable-elements=0.6` | [docs/cases.md](docs/cases.md) |
-| `formidable-review` | Review of answers: approve or reject each answer, run the actions on approval (a form mixin, a permission and a role, GraphQL, a screen on the Results page) | `fmdbrvmix:review` and `fmdbrvmix:approvalActions` (types `fmdbrv:actionRun`, `fmdbrv:approvalActionList`) | `org.jahia.modules.formidable.review` | Jahia 8.2.2.0+, `formidable-engine=0.6`, `graphql-dxm-provider` | [docs/review.md](docs/review.md) |
+| `formidable-review` | Review of answers: approve or reject each answer, run the actions on approval (a form mixin, a permission and a role, GraphQL, a screen on the Results page) | `fmdbrvmix:review` and `fmdbrvmix:approvalActions` (types `fmdbrv:actionRun`, `fmdbrv:approvalActionList`) | `org.jahia.modules.formidable.review` | Jahia 8.2.2.0+, `formidable-engine=0.6`, `graphql-dxm-provider`, `app-shell=4.0` | [docs/review.md](docs/review.md) |
 | `formidable-pdf` | PDF copy | `fmdbpdf:pdfCopyAction` | `org.jahia.modules.formidable.pdf` | Jahia 8.2.3.0+, `formidable-engine=0.6` | [docs/pdf.md](docs/pdf.md) |
 | `formidable-redirect` | Redirect | `fmdbred:redirectAction` | `org.jahia.modules.formidable.redirect` | Jahia 8.2.2.0+, `formidable-engine=0.6` | [docs/redirect.md](docs/redirect.md) |
 | `formidable-salesforce` | Create Salesforce Lead | `fmdbsfdc:createLeadAction` | `org.jahia.modules.formidable.salesforce` | Jahia 8.2.2.0+, `formidable-engine`, `graphql-dxm-provider`, `app-shell=4.0` | [docs/salesforce.md](docs/salesforce.md) |
@@ -40,8 +40,9 @@ actions keeps working once the module replaces it.
   `AuthenticationService`, an OSGi service from that release. Every other module is compiled against, and asks for,
   Jahia 8.2.2.0.
 - `graphql-dxm-provider` for the three CRM modules (their selectors read the CRM metadata through GraphQL).
-- app-shell 4.0 or later for the four modules with a UI extension (content and the three CRM modules): their Vite build only
-  loads there, and they declare `app-shell=4.0` in `Jahia-Depends`.
+- app-shell 4.0 or later for the five modules with a UI extension (content, the three CRM modules and review): they take
+  React, i18next and `@jahia/ui-extender` from app-shell 4 instead of bundling them, and declare `app-shell=4.0` in
+  `Jahia-Depends`. App-shell 4.0 runs on Jahia 8.2.2.0 and later.
 - Enable each module on every site that uses its action (jContent only offers content types of modules enabled on the site;
   the accounts actions also refuse a form whose site did not enable `formidable-accounts`).
 

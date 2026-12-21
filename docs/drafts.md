@@ -7,8 +7,9 @@ Lets a visitor leave a Formidable form and come back to it. Back to the [documen
 | **Browser drafts** | the visitor's own browser (`localStorage`), nothing leaves the device | every visitor | on the next visit to the page, with a notice and a **Start again** button |
 | **Server drafts** | the site's repository, behind a **Save and continue later** button in the form's action row | signed-in visitors, and guests when the form allows it | a signed-in visitor: automatically, from any device. A guest: by a secret link, shown to copy and e-mailed on request |
 
-Both are off until a contributor adds the **Drafts** mixin to a form. Passwords, sensitive fields, files and hidden inputs
-are **never** kept. The draft is deleted when the form is submitted.
+Both are off until a contributor adds the **Drafts** mixin to a form. Passwords, sensitive fields and hidden inputs are
+**never** kept. **Attachments** (file fields) are kept only in a signed-in visitor's server draft (see Attachments); a
+browser draft or a guest's draft never holds a file. The draft is deleted when the form is submitted.
 
 ## For the contributor
 
@@ -32,7 +33,10 @@ as it does at submission.
   and the server draft, and says so. When a browser draft and a server draft both exist, the newer one is restored.
 * **The button.** **Save and continue later** is a secondary Formidable button (`fmdb-btn fmdb-btn-secondary`) at the end of
   the form's action row, so it follows the form's styling and its `--fmdb-btn-*` variables.
-* **Signed in:** "Draft saved. It will be here when you come back signed in." One draft per user and form.
+* **Signed in:** "Draft saved. It will be here when you come back signed in." One draft per user and form, with its
+  attachments: on the next visit, from any device, the files are back in their fields and the notice adds "Your
+  attachments were restored too." A file that cannot be kept (too large, too many) is named in the status: "Your answers
+  were saved, but 1 attachment(s) could not be kept: attach them again before sending."
 * **Guest:** a panel under the form: "Your draft is saved. Use this link to come back and continue..." with the link in a
   read-only field and **Copy the link**; when the operator has set `resumeLinkOrigin` (see Configuration) also **Send the
   link to my e-mail address**, otherwise the e-mail choice is not shown and the copy is the way to carry the link. The
@@ -95,6 +99,8 @@ range moves to the nearest bound.
 | `savesPerMinute`, `loadsPerMinute` | 30, 60 | per client address; `savesPerMinute=0` switches the endpoint off |
 | `newGuestDraftsPerHour` | 20 | new guest drafts per client address |
 | `emailsPerHourPerIp`, `emailsPerHourPerSession`, `emailsPerDayPerRecipient` | 5, 3, 3 | resume-link e-mails; a budget of 0 switches the e-mail off |
+| `maxDraftFiles` | 10 | most attachments a signed-in visitor's draft keeps (0 to 50); **0 switches attachments off** |
+| `maxFileBytes` | 10485760 | largest attachment kept, in bytes (1024 to 104857600); over it: 413 and the file is not kept |
 | `resumeLinkOrigin` | empty | the origin (`https://www.example.com`, no path) the e-mailed link is built on. When the module is enabled on sites with different hosts, list one origin per host separated by commas (`https://a.example,https://b.example`): the one whose host is the request's server name is used. **Empty switches the e-mail of the link off**, and a request to a host that no origin names gets the same answer: the `mail` op answers 404 `off`. An entry that is not a plain http(s) origin is ignored |
 
 The limits are counted **per JVM** (a cluster counts per node) and per the client address the servlet container reports:
@@ -107,6 +113,9 @@ offers the copy.
 
 `/sites/<site>/formidable-drafts/<2 hex>/<key>`, in the **live** workspace only, node types `fmdbdr:draftsFolder`,
 `fmdbdr:bucket`, `fmdbdr:draft` (properties `formId`, `kind` = `user` or `guest`, `values` = the answers as JSON, `savedAt`).
+An attachment is an `fmdbdr:draftFile` child of its draft (`field`, `position`, `fileName`, `mimeType`, `size`, the binary
+`data`; the node name is a hash of the field and position), so it shares the draft's ACL and is deleted with it (submit,
+*Start again*, retention).
 
 * The node name is the **key**: for a guest the SHA-256 of the token (the token is never stored, so a read of the
   repository cannot resume a draft); for a signed-in visitor the SHA-256 of `user:<user key>:<form id>` (one per user and
@@ -150,6 +159,32 @@ JSON, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`.
 | `save` | `values`, `token` (a guest, to update), `lang` | `{"saved": true, "savedAt", "signedIn", "retentionDays", "token"}` (`token` for a guest only: **always a new one**, and the one that was sent is deleted) |
 | `delete` | `token` (a guest) | `{"deleted": true | false}` (the same for a wrong token) |
 | `mail` | `token`, `email`, `path`, `lang` | `{"sent": true}` (404 `off` when no `resumeLinkOrigin` is set or none names the request's host; 400 `invalid` when the address is rejected or `path` is not a live page of the form's site that shows the form) |
+| `file` | `field`, `position`, `lang` | the bytes of one stored attachment, `application/octet-stream`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` (404 when there is none, for a guest, or when attachments are off) |
+
+For a signed-in visitor on a form with file fields, `load` also answers `"files": true`, `maxDraftFiles`, `maxFileBytes`
+and `draft.files` (`[{"field", "position", "name", "type", "size"}]`), and `save` takes `keepFiles`: the file fields
+whose restored files the visitor kept; every other stored attachment is deleted.
+
+### Attachments
+
+After a successful save, the page sends each new file in a request of its own: `POST` to the same URL, body
+`application/octet-stream` (the file's bytes, nothing else), headers `X-Requested-With`, `X-Fmdbdr-Form` (the form UUID),
+`X-Fmdbdr-Lang`, `X-Fmdbdr-Field`, `X-Fmdbdr-Position` (0 to 999, the file's rank in a multiple field), `X-Fmdbdr-Name`
+(URI-encoded) and `X-Fmdbdr-Type`. The answer is `{"saved": true}`, 401 `unauthorized` for a guest, 404 when there is no
+draft yet or attachments are off, 413 `too-large` past `maxFileBytes` (checked on `Content-Length` before reading, and
+again while reading: a body that lies about its length is cut at the limit and nothing is stored), 413 `too-many` past
+`maxDraftFiles`.
+
+* **Signed-in visitors only.** A guest's draft is opened by a link that can be passed on; a file there would travel with
+  it. A guest still gets the answers back and attaches the files again.
+* **Only declared file fields** (`fmdbmix:fileField`, read from the published form, the same walk as the answers); any
+  other field name is 400. The name is cut to its last path segment, control characters removed, 200 characters at most;
+  the type must look like a media type, else `application/octet-stream`. The server never trusts either to serve the file:
+  it is given back as a download, never rendered.
+* **Same barriers as the JSON ops** (scope, `X-Requested-With`, exact media type `application/octet-stream`, `POST` only),
+  the same save budget per address.
+* **Restore** writes the files back with `DataTransfer` into fields the visitor has not filled yet, then raises `change`
+  and `fmdb:logic-invalidate`, so the form's own file list and rules see them.
 
 Every op also reads the form in the language `lang` (a validated language code), else the default language of the form's
 site. Errors are `{"error": "<code>"}`: `forbidden` (403, outside the scope: another origin), `header` (403), `media-type` (415),
@@ -202,7 +237,7 @@ refused unread). The page script also sends only those names, and the list reach
   A refusal is 429 and still costs the sender its budget. The recipient is told in the text that they can ignore the mail.
   A failure of the mail service is logged without the exception's message (it may quote the address). Guest drafts are
   further limited per address and hour (20) and per form (`maxDraftsPerForm`, counted by a query on `formId`).
-* **Data kept.** Answers the visitor chose to save, for at most `retentionDays` after the last save, no user name, no IP,
+* **Data kept.** Answers (and, for a signed-in visitor, attachments) the visitor chose to save, for at most `retentionDays` after the last save, no user name, no IP,
   no e-mail address. A signed-in visitor's draft is removed by *Start again* or at submission. Document the retention in
   the site's privacy notice: a draft is personal data while it exists.
 * **The browser draft** is on the visitor's device in clear text, like any form autofill: on a shared computer the visitor

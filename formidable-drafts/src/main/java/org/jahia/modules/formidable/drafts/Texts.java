@@ -18,7 +18,7 @@ public final class Texts {
     /** The keys the page script needs, sent in the settings block. */
     static final String[] SCRIPT_KEYS = {"save", "saving", "savedUser", "savedGuestTitle", "savedGuestText", "linkLabel", "copy",
             "copied", "copyFailed", "emailLabel", "emailSend", "emailSent", "emailInvalid", "emailLimit", "emailUnavailable",
-            "error", "tooLarge", "restoredBrowser", "restoredServer", "startAgain", "startedAgain"};
+            "error", "tooLarge", "restoredBrowser", "restoredServer", "startAgain", "startedAgain", "fileNotKept", "filesRestored"};
 
     private static final ResourceBundle.Control NO_FALLBACK =
             ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);

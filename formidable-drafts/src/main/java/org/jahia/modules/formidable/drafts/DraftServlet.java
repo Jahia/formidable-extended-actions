@@ -6,6 +6,7 @@ import org.jahia.services.securityfilter.PermissionService;
 import org.jahia.services.usermanager.JahiaUser;
 import org.jahia.services.usermanager.JahiaUserManagerService;
 import org.jahia.utils.LanguageCodeConverters;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.osgi.service.component.annotations.Component;
@@ -21,6 +22,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -35,7 +37,10 @@ import java.util.regex.Pattern;
 
 /**
  * The draft endpoint: {@code POST /modules/formidable-drafts/api} with a JSON body {@code {"op": ..., "formId": ...}},
- * where {@code op} is {@code load}, {@code save}, {@code delete} or {@code mail}. It answers JSON and never caches.
+ * where {@code op} is {@code load}, {@code save}, {@code delete}, {@code mail} or {@code file}. It answers JSON and
+ * never caches, except {@code file}, which answers the bytes of one attachment of the caller's own draft. An attachment
+ * is stored by a POST of its bytes ({@code application/octet-stream}) to the same address, described by
+ * {@code X-Fmdbdr-*} headers: see {@link #upload}.
  *
  * <h2>Who may call it, and the CSRF decision (CLAUDE.md rule 13)</h2>
  * Open to guests and signed-in visitors, as the form it serves is. It is <b>not under the CSRF guard's
@@ -47,8 +52,9 @@ import java.util.regex.Pattern;
  * from another site is refused 403 (this is the same-origin check Formidable's submit endpoint uses);</li>
  * <li>a custom header ({@code X-Requested-With}), which a browser cannot add to a cross-site request without a
  * preflight this endpoint never grants (403);</li>
- * <li>the exact media type {@code application/json}, compared on its essence, because {@code text/plain;application/json}
- * is a "simple" cross-site content type (415);</li>
+ * <li>the exact media type {@code application/json}, or {@code application/octet-stream} for an attachment, compared on
+ * its essence, because {@code text/plain;application/json} is a "simple" cross-site content type and neither of these
+ * is (415);</li>
  * <li>only {@code POST}: a {@code GET} writes nothing and is refused 405.</li>
  * </ol>
  * What a forged request could still reach is the signed-in visitor's own draft of one form (overwrite or delete it);
@@ -68,6 +74,14 @@ import java.util.regex.Pattern;
  * server name {@link PageResolver} resolves the page with). While the origin is empty, or none has the request's host,
  * the {@code mail} op is refused (404 {@code off}). The page path the browser sends is
  * used only when {@link PageResolver} finds it to be a live page of the form's site that holds or references the form.
+ *
+ * <h2>Attachments</h2>
+ * Kept for a signed-in visitor only, on a form with server drafts, while {@code maxDraftFiles} is not 0: a guest's draft
+ * is reachable by whoever holds its link and is never given a file. The page saves the answers first, then sends each
+ * file of the form's file fields ({@link FormFields#files}) to its draft; a save names the fields whose files the visitor
+ * left as restored ({@code keepFiles}), and every other attachment is deleted before the new ones arrive. The bytes go
+ * back only to the same signed-in visitor, as {@code application/octet-stream} with {@code Content-Disposition:
+ * attachment}, never with the type the browser reported. They are deleted with the draft.
  *
  * <h2>The guest token is rotated</h2>
  * Every guest save returns a <em>new</em> token and deletes the previous draft key, so a token a visitor was handed (a
@@ -101,7 +115,13 @@ public class DraftServlet extends HttpServlet {
     private static final String TOKEN = "token";
     private static final String SIGNED_IN = "signedIn";
     private static final String SAVED_AT = "savedAt";
-    private static final Set<String> OPS = Set.of("load", "save", "delete", "mail");
+    private static final String FILES = "files";
+    private static final String NO_STORE = "no-store, private, max-age=0";
+    private static final String FIELD = "field";
+    private static final String POSITION = "position";
+    private static final String LOAD = "load";
+    private static final String OCTET_STREAM = "application/octet-stream";
+    private static final Set<String> OPS = Set.of(LOAD, "save", "delete", "mail", "file");
     private static final int TOO_MANY = 429;
     private static final int BODY_OVERHEAD_CHARS = 8192;
     private static final Pattern LANG = Pattern.compile("[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8})?");
@@ -153,8 +173,11 @@ public class DraftServlet extends HttpServlet {
     record Caller(boolean guest, String userKey) {
     }
 
-    /** The form a request is about, as the caller's live session reads it. */
-    record Target(String formId, String siteKey, boolean server, boolean guests, Set<String> fields) {
+    /** The form a request is about, as the caller's live session reads it; fileFields are the fields whose files a draft keeps. */
+    record Target(String formId, String siteKey, boolean server, boolean guests, Set<String> fields, Set<String> fileFields) {
+        Target(String formId, String siteKey, boolean server, boolean guests, Set<String> fields) {
+            this(formId, siteKey, server, guests, fields, Set.of());
+        }
     }
 
     @Override
@@ -166,7 +189,10 @@ public class DraftServlet extends HttpServlet {
     @Override
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) {
         try {
-            send(resp, HttpServletResponse.SC_OK, answer(req));
+            JSONObject out = answer(req, resp);
+            if (out != null) {
+                send(resp, HttpServletResponse.SC_OK, out);
+            }
         } catch (Refusal refusal) {
             if (log.isDebugEnabled()) {
                 log.debug("[formidable-drafts] Refused [{} {}]: {}", refusal.status, refusal.code, refusal.getMessage());
@@ -178,14 +204,16 @@ public class DraftServlet extends HttpServlet {
         }
     }
 
-    private JSONObject answer(HttpServletRequest req) throws Refusal, RepositoryException {
+    /** The JSON answer, or {@code null} when the op wrote the response itself (the bytes of an attachment). */
+    private JSONObject answer(HttpServletRequest req, HttpServletResponse resp) throws Refusal, RepositoryException {
         if (!permissions.get().hasPermission(Map.of("api", API))) {
             throw new Refusal(HttpServletResponse.SC_FORBIDDEN, FORBIDDEN, "not in the security-filter scope");
         }
         if (req.getHeader("X-Requested-With") == null) {
             throw new Refusal(HttpServletResponse.SC_FORBIDDEN, "header", "no X-Requested-With");
         }
-        if (!isJson(req.getContentType())) {
+        boolean upload = isMediaType(req.getContentType(), OCTET_STREAM);
+        if (!upload && !isJson(req.getContentType())) {
             throw new Refusal(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, "media-type", "not application/json");
         }
         DraftService drafts = service.get();
@@ -193,26 +221,30 @@ public class DraftServlet extends HttpServlet {
         if (settings.savesPerMinute() <= 0) {
             throw new Refusal(HttpServletResponse.SC_NOT_FOUND, "off", "savesPerMinute is 0");
         }
+        if (upload) {
+            return upload(req, settings);
+        }
         JSONObject body = body(req, settings);
         String op = body.optString(OP, "");
         if (!OPS.contains(op)) {
             throw new Refusal(HttpServletResponse.SC_BAD_REQUEST, INVALID, "unknown op");
         }
         String address = req.getRemoteAddr();
-        boolean allowed = "load".equals(op) ? drafts.allowLoad(address) : drafts.allowSave(address);
+        boolean allowed = LOAD.equals(op) || "file".equals(op) ? drafts.allowLoad(address) : drafts.allowSave(address);
         if (!allowed) {
             throw new Refusal(TOO_MANY, RATE_LIMIT, "address over its per-minute budget");
         }
         Caller caller = caller();
         Target target = target(body.optString(FORM_ID, ""), caller, body.optString("lang", ""));
-        if (!"load".equals(op) && !target.server()) {
+        if (!LOAD.equals(op) && !target.server()) {
             throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "server drafts are off on this form");
         }
         return switch (op) {
-            case "load" -> load(req, body, caller, target, settings);
+            case LOAD -> load(req, body, caller, target, settings);
             case "save" -> save(req, body, caller, target, settings);
             case "delete" -> delete(body, caller, target);
             case "mail" -> mail(req, body, caller, target, settings);
+            case "file" -> file(body, caller, target, settings, resp);
             default -> throw new Refusal(HttpServletResponse.SC_BAD_REQUEST, INVALID, "unknown op");
         };
     }
@@ -225,15 +257,43 @@ public class DraftServlet extends HttpServlet {
                 .put("email", settings.emailEnabled()
                         && ResumeLink.originFor(settings.resumeLinkOrigin(), req.getServerName()).isPresent())
                 .put("retentionDays", settings.retentionDays());
+        boolean files = filesOn(caller, target, settings);
+        out.put(FILES, files);
+        if (files) {
+            out.put("maxDraftFiles", settings.maxDraftFiles()).put("maxFileBytes", settings.maxFileBytes());
+        }
         Optional<String> key = target.server() ? keyOf(caller, target, body.optString(TOKEN, ""), false) : Optional.empty();
         if (key.isPresent()) {
             Optional<DraftStore.Draft> draft = store.get().find(target.siteKey(), key.get())
                     .filter(found -> target.formId().equals(found.formId()))
                     .filter(found -> !expired(found, settings));
-            draft.ifPresent(found -> out.put("draft", new JSONObject().put("values", onlyDeclared(found.values(), target.fields()))
-                    .put(SAVED_AT, found.savedAt().toString())));
+            if (draft.isPresent()) {
+                JSONObject found = new JSONObject().put("values", onlyDeclared(draft.get().values(), target.fields()))
+                        .put(SAVED_AT, draft.get().savedAt().toString());
+                if (files) {
+                    found.put(FILES, attachmentsOf(target, key.get(), settings));
+                }
+                out.put("draft", found);
+            }
         }
         return out;
+    }
+
+    /** Whether the caller's draft of this form keeps attachments: signed in, server drafts on, a file field, a non-zero cap. */
+    private static boolean filesOn(Caller caller, Target target, DraftSettings settings) {
+        return !caller.guest() && target.server() && settings.filesEnabled() && !target.fileFields().isEmpty();
+    }
+
+    /** The attachments of a draft that the form still declares as file fields, within the current cap. */
+    private JSONArray attachmentsOf(Target target, String key, DraftSettings settings) throws RepositoryException {
+        JSONArray list = new JSONArray();
+        for (DraftStore.StoredFile file : store.get().files(target.siteKey(), key)) {
+            if (target.fileFields().contains(file.field()) && file.position() < settings.maxDraftFiles()) {
+                list.put(new JSONObject().put(FIELD, file.field()).put(POSITION, file.position()).put("name", file.fileName())
+                        .put("type", file.mimeType()).put("size", file.size()));
+            }
+        }
+        return list;
     }
 
     /**
@@ -285,9 +345,125 @@ public class DraftServlet extends HttpServlet {
         if (previousKey != null) {
             store.get().delete(target.siteKey(), previousKey);
         }
+        boolean files = filesOn(caller, target, settings);
+        if (!caller.guest()) {
+            // the attachments of the fields the visitor changed or emptied go; the page sends the new ones next
+            store.get().retainFiles(target.siteKey(), key, files ? keptFields(body.optJSONArray("keepFiles"), target.fileFields()) : Set.of());
+        }
         JSONObject out = new JSONObject().put("saved", true).put(SAVED_AT, now.toString()).put(SIGNED_IN, !caller.guest())
-                .put("retentionDays", settings.retentionDays());
+                .put("retentionDays", settings.retentionDays()).put(FILES, files);
         return token == null ? out : out.put(TOKEN, token);
+    }
+
+    /** The names of {@code keepFiles} that are file fields of the form; anything else in the list is ignored. */
+    static Set<String> keptFields(JSONArray names, Set<String> fileFields) {
+        Set<String> kept = new java.util.HashSet<>();
+        if (names != null) {
+            for (int i = 0; i < names.length() && i < fileFields.size(); i++) {
+                String name = names.optString(i, "");
+                if (fileFields.contains(name)) {
+                    kept.add(name);
+                }
+            }
+        }
+        return kept;
+    }
+
+    /**
+     * Writes the bytes of one attachment of the caller's own draft: always {@code application/octet-stream}, as a
+     * download, whatever type the browser reported when it was attached.
+     *
+     * @return {@code null}: the response is written
+     */
+    private JSONObject file(JSONObject body, Caller caller, Target target, DraftSettings settings, HttpServletResponse resp)
+            throws Refusal, RepositoryException {
+        if (!filesOn(caller, target, settings)) {
+            throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "attachments are off for this caller or form");
+        }
+        String field = body.optString(FIELD, "");
+        int position = body.optInt(POSITION, -1);
+        if (!target.fileFields().contains(field) || position < 0 || position >= settings.maxDraftFiles()) {
+            throw new Refusal(HttpServletResponse.SC_BAD_REQUEST, INVALID, "not a file field of the form, or a position out of range");
+        }
+        String key = DraftToken.userKey(caller.userKey(), target.formId());
+        if (!ownsDraft(target, key)) {
+            throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "no draft");
+        }
+        Optional<DraftStore.StoredFile> written = store.get().copyFile(target.siteKey(), key, field, position, found -> {
+            resp.setStatus(HttpServletResponse.SC_OK);
+            resp.setContentType(OCTET_STREAM);
+            resp.setHeader("Content-Disposition", "attachment");
+            resp.setHeader("Cache-Control", NO_STORE);
+            resp.setHeader("Referrer-Policy", "no-referrer");
+            resp.setHeader("X-Content-Type-Options", "nosniff");
+            resp.setContentLengthLong(found.size());
+            return resp.getOutputStream();
+        });
+        if (written.isEmpty()) {
+            throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "no such attachment");
+        }
+        return null;
+    }
+
+    /**
+     * Stores one attachment of the signed-in caller's draft, sent as the raw bytes of the body
+     * ({@code application/octet-stream}) after the draft was saved. The headers say where it goes:
+     * {@code X-Fmdbdr-Form} (the form id), {@code X-Fmdbdr-Lang}, {@code X-Fmdbdr-Field} (a file field of the form),
+     * {@code X-Fmdbdr-Position} (its rank in the field, below {@code maxDraftFiles}), {@code X-Fmdbdr-Name} (the file
+     * name, URI-encoded) and {@code X-Fmdbdr-Type}. Refused for a guest (401), past {@code maxFileBytes} (413
+     * {@code too-large}), past {@code maxDraftFiles} attachments (413 {@code too-many}) and without a draft (404).
+     */
+    private JSONObject upload(HttpServletRequest req, DraftSettings settings) throws Refusal, RepositoryException {
+        if (!service.get().allowSave(req.getRemoteAddr())) {
+            throw new Refusal(TOO_MANY, RATE_LIMIT, "address over its per-minute budget");
+        }
+        Caller caller = caller();
+        if (caller.guest()) {
+            throw new Refusal(HttpServletResponse.SC_UNAUTHORIZED, "unauthorized", "a guest's draft keeps no attachment");
+        }
+        Target target = target(headerOf(req, "X-Fmdbdr-Form"), caller, headerOf(req, "X-Fmdbdr-Lang"));
+        if (!filesOn(caller, target, settings)) {
+            throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "attachments are off for this form");
+        }
+        String field = headerOf(req, "X-Fmdbdr-Field");
+        int position = positionOf(headerOf(req, "X-Fmdbdr-Position"));
+        if (!target.fileFields().contains(field) || position < 0 || position >= settings.maxDraftFiles()) {
+            throw new Refusal(HttpServletResponse.SC_BAD_REQUEST, INVALID, "not a file field of the form, or a position out of range");
+        }
+        if (req.getContentLengthLong() > settings.maxFileBytes()) {
+            throw new Refusal(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, TOO_LARGE, "the attachment exceeds maxFileBytes");
+        }
+        String key = DraftToken.userKey(caller.userKey(), target.formId());
+        if (!ownsDraft(target, key)) {
+            throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "no draft to attach the file to");
+        }
+        DraftStore.StoredFile file = new DraftStore.StoredFile(field, position, FileNames.name(req.getHeader("X-Fmdbdr-Name")),
+                FileNames.type(req.getHeader("X-Fmdbdr-Type")), 0);
+        DraftStore.FileOutcome outcome;
+        try (InputStream in = req.getInputStream()) {
+            outcome = store.get().saveFile(target.siteKey(), key, file, in, settings.maxDraftFiles(), settings.maxFileBytes());
+        } catch (IOException e) {
+            throw new Refusal(HttpServletResponse.SC_BAD_REQUEST, INVALID, "the attachment could not be read");
+        }
+        return switch (outcome) {
+            case SAVED -> new JSONObject().put("saved", true);
+            case NO_DRAFT -> throw new Refusal(HttpServletResponse.SC_NOT_FOUND, NOT_FOUND, "no draft to attach the file to");
+            case TOO_MANY -> throw new Refusal(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "too-many", "the draft holds maxDraftFiles attachments");
+            case TOO_LARGE -> throw new Refusal(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, TOO_LARGE, "the attachment exceeds maxFileBytes");
+        };
+    }
+
+    private static String headerOf(HttpServletRequest req, String name) {
+        String value = req.getHeader(name);
+        return value == null ? "" : value.trim();
+    }
+
+    /** @return the position the header holds, or -1 when it is not a small non-negative integer */
+    static int positionOf(String header) {
+        if (header == null || !header.matches("\\d{1,3}")) {
+            return -1;
+        }
+        return Integer.parseInt(header);
     }
 
     /** Refuses a new guest draft over the per-address budget (429) or when the form already holds its cap (503). */
@@ -419,7 +595,8 @@ public class DraftServlet extends HttpServlet {
         if (form.isNodeType("fmdbmix:authenticatedOnlyForm") && caller.guest()) {
             throw new Refusal(HttpServletResponse.SC_UNAUTHORIZED, "unauthorized", "the form is for signed-in visitors");
         }
-        return new Target(formId, form.getResolveSite().getSiteKey(), server, flag(form, "guestDrafts"), FormFields.draftable(form));
+        return new Target(formId, form.getResolveSite().getSiteKey(), server, flag(form, "guestDrafts"), FormFields.draftable(form),
+                FormFields.files(form));
     }
 
     private static JCRNodeWrapper readForm(String formId, Locale requested) throws Refusal, RepositoryException {
@@ -446,7 +623,12 @@ public class DraftServlet extends HttpServlet {
 
     /** The exact media type: the token before the first semicolon, trimmed and lower-cased. */
     static boolean isJson(String contentType) {
-        return contentType != null && "application/json".equals(contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT));
+        return isMediaType(contentType, "application/json");
+    }
+
+    /** Whether the essence of {@code contentType} (before the first semicolon, trimmed, lower-cased) is {@code expected}. */
+    static boolean isMediaType(String contentType, String expected) {
+        return contentType != null && expected.equals(contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT));
     }
 
     private static Locale localeOf(String language, Locale fallback) {
@@ -485,7 +667,7 @@ public class DraftServlet extends HttpServlet {
             resp.setStatus(status);
             resp.setContentType("application/json");
             resp.setCharacterEncoding(StandardCharsets.UTF_8.name());
-            resp.setHeader("Cache-Control", "no-store, private, max-age=0");
+            resp.setHeader("Cache-Control", NO_STORE);
             resp.setHeader("Referrer-Policy", "no-referrer");
             resp.setHeader("X-Content-Type-Options", "nosniff");
             resp.getWriter().write(body.toString());

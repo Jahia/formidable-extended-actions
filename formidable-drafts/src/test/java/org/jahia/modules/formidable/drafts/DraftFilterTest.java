@@ -56,7 +56,7 @@ class DraftFilterTest {
 
     @Test
     void refusesAnAnswerLongerThanTheCap() {
-        DraftSettings small = new DraftSettings(30, 360, 65536, 5, 300, 5000, 30, 60, 20, 5, 3, 3, "");
+        DraftSettings small = new DraftSettings(30, 360, 65536, 5, 300, 5000, 30, 60, 20, 5, 3, 3, "", 10, 10485760);
         DraftFilter.Verdict verdict = DraftFilter.apply(new JSONObject("{\"name\":\"123456\"}"), ALLOWED, small);
         assertEquals(413, verdict.status());
         assertTrue(DraftFilter.apply(new JSONObject("{\"name\":\"12345\"}"), ALLOWED, small).isAccepted());
@@ -64,13 +64,13 @@ class DraftFilterTest {
 
     @Test
     void refusesTooManyAnswers() {
-        DraftSettings two = new DraftSettings(30, 360, 65536, 100, 1, 5000, 30, 60, 20, 5, 3, 3, "");
+        DraftSettings two = new DraftSettings(30, 360, 65536, 100, 1, 5000, 30, 60, 20, 5, 3, 3, "", 10, 10485760);
         assertEquals(413, DraftFilter.apply(new JSONObject("{\"name\":\"a\",\"email\":\"b\"}"), ALLOWED, two).status());
     }
 
     @Test
     void refusesADraftOverTheByteCap() {
-        DraftSettings tiny = new DraftSettings(30, 360, 1024, 10000, 300, 5000, 30, 60, 20, 5, 3, 3, "");
+        DraftSettings tiny = new DraftSettings(30, 360, 1024, 10000, 300, 5000, 30, 60, 20, 5, 3, 3, "", 10, 10485760);
         String big = "x".repeat(900);
         JSONObject two = new JSONObject().put("name", big).put("email", big);
         DraftFilter.Verdict verdict = DraftFilter.apply(two, ALLOWED, tiny);
@@ -80,7 +80,7 @@ class DraftFilterTest {
 
     @Test
     void countsBytesNotCharacters() {
-        DraftSettings tiny = new DraftSettings(30, 360, 1024, 10000, 300, 5000, 30, 60, 20, 5, 3, 3, "");
+        DraftSettings tiny = new DraftSettings(30, 360, 1024, 10000, 300, 5000, 30, 60, 20, 5, 3, 3, "", 10, 10485760);
         // 400 three-byte characters are 1200 bytes
         String accents = "€".repeat(400);
         assertEquals(413, DraftFilter.apply(new JSONObject().put("name", accents), ALLOWED, tiny).status());

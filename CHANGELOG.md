@@ -9,6 +9,13 @@
   call-out when the list is empty. Until now that list was reachable from the content tree only, so an editor looking
   at the form in the Page Builder saw the actions on submission and no sign of a CRM action waiting for approval. Edit
   mode only; preview and live are unchanged.
+* **Drafts** - a signed-in visitor's server draft now keeps the **attachments** too: after Save and continue later, the
+  files come back in their fields on the next visit, from any device, and the notice says so. Until now a draft kept the
+  answers only, so a visitor had to attach every file again before sending. Files are stored as `fmdbdr:draftFile`
+  children of the draft (same closed ACL, deleted with the draft), sent one per request as `application/octet-stream`
+  behind the endpoint's existing barriers, and given back only as a download. Guests and browser drafts still keep no
+  file. Two new settings in `org.jahia.modules.formidable.drafts.cfg`: `maxDraftFiles` (10; 0 switches attachments off)
+  and `maxFileBytes` (10 MiB). An existing deployed file does not get them and the defaults apply.
 
 ### Compatibility
 

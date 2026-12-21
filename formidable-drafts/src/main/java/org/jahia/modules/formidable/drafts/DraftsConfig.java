@@ -47,4 +47,10 @@ public @interface DraftsConfig {
 
     @AttributeDefinition(description = "The origin (scheme://host[:port], no path) the e-mailed resume link is built on, e.g. the public address of the site; several, separated by commas, when the module is enabled on sites with different hosts (the one whose host is the request's server name is used). Empty (the default) switches the e-mail of the link off: the link is never built from the request.")
     String resumeLinkOrigin() default "";
+
+    @AttributeDefinition(description = "Most attachments a signed-in visitor's draft keeps; 0 keeps none (the visitor attaches the files again before sending). 0 to 50.")
+    int maxDraftFiles() default DraftSettings.DEFAULT_MAX_DRAFT_FILES;
+
+    @AttributeDefinition(description = "Largest attachment a draft keeps, in bytes; a bigger file is not kept. 1024 to 104857600.")
+    int maxFileBytes() default DraftSettings.DEFAULT_MAX_FILE_BYTES;
 }

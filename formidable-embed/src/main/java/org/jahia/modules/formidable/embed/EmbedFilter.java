@@ -1,5 +1,6 @@
 package org.jahia.modules.formidable.embed;
 
+import org.jahia.services.content.JCRPropertyWrapper;
 import org.jahia.services.content.decorator.JCRSiteNode;
 import org.jahia.services.render.RenderContext;
 import org.jahia.services.render.Resource;
@@ -19,7 +20,8 @@ import java.util.List;
 
 /**
  * Makes the {@code embed} view of a form safe to frame: it sends {@code Content-Security-Policy: frame-ancestors
- * 'self' <allowed websites>} and gives the page script the allowed websites.
+ * 'self' <allowed websites>} and gives the page script the allowed websites. It also writes the look the site's options
+ * give the embed page: the site's stylesheets and the classes of the element around the form ({@link EmbedLook}).
  *
  * <p>The filter runs at priority -3, before Jahia's cache filters (16 and 16.5) and, for the way back, after the
  * static assets filter (0). Its {@code prepare} step therefore runs on every request, a cache hit included, and so
@@ -35,6 +37,8 @@ public class EmbedFilter extends AbstractFilter {
     static final String VIEW = "embed";
     static final String HEADER = "Content-Security-Policy";
     static final String PROPERTY = "allowedHosts";
+    static final String STYLESHEETS = "stylesheets";
+    static final String ROOT_CLASSES = "rootClasses";
 
     private static final Logger log = LoggerFactory.getLogger(EmbedFilter.class);
 
@@ -68,6 +72,15 @@ public class EmbedFilter extends AbstractFilter {
         if (out.contains(EmbedPolicy.HOSTS_PLACEHOLDER)) {
             out = out.replace(EmbedPolicy.HOSTS_PLACEHOLDER, EmbedPolicy.hostsAttribute(allowedHosts(renderContext)));
         }
+        if (out.contains(EmbedLook.STYLES_PLACEHOLDER)) {
+            String contextPath = renderContext.getRequest() == null ? "" : renderContext.getRequest().getContextPath();
+            out = out.replace(EmbedLook.STYLES_PLACEHOLDER,
+                    EmbedLook.stylesheetLinks(contextPath, siteValues(renderContext, STYLESHEETS)));
+        }
+        if (out.contains(EmbedLook.CLASSES_PLACEHOLDER)) {
+            out = out.replace(EmbedLook.CLASSES_PLACEHOLDER,
+                    EmbedLook.rootClasses(String.join(" ", siteValues(renderContext, ROOT_CLASSES))));
+        }
         return EmbedDocument.resourcesIntoHead(out);
     }
 
@@ -77,19 +90,31 @@ public class EmbedFilter extends AbstractFilter {
     }
 
     private static List<String> allowedHosts(RenderContext renderContext) {
-        List<String> hosts = new ArrayList<>();
+        return siteValues(renderContext, PROPERTY);
+    }
+
+    /**
+     * Reads a site option, single or multiple. An unreadable option is an empty one: only the site itself may frame
+     * the form, and the embed page keeps Formidable's own look.
+     */
+    private static List<String> siteValues(RenderContext renderContext, String name) {
+        List<String> values = new ArrayList<>();
         JCRSiteNode site = renderContext.getSite();
         try {
-            if (site != null && site.hasProperty(PROPERTY)) {
-                for (Value value : site.getProperty(PROPERTY).getValues()) {
-                    hosts.add(value.getString());
+            if (site != null && site.hasProperty(name)) {
+                JCRPropertyWrapper property = site.getProperty(name);
+                if (property.isMultiple()) {
+                    for (Value value : property.getValues()) {
+                        values.add(value.getString());
+                    }
+                } else {
+                    values.add(property.getString());
                 }
             }
         } catch (RepositoryException e) {
-            // an unreadable list is an empty list: only the site itself may frame the form
-            log.warn("The websites allowed to embed the forms of {} could not be read", site.getPath(), e);
-            hosts.clear();
+            log.warn("The option {} of {} could not be read", name, site.getPath(), e);
+            values.clear();
         }
-        return hosts;
+        return values;
     }
 }

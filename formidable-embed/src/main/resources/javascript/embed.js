@@ -9,6 +9,9 @@
  * data-title   the iframe's title for screen readers; without it the form's own title is used once the form has loaded
  * data-min-height   the height in pixels before the form has told its own (default 200)
  *
+ * The form's own scripts (CAPTCHA, PDF copy, personalization) come with it: on an .ajax address Jahia writes them only
+ * when the request carries includeJavascripts, which this script adds.
+ *
  * The iframe's height follows the form. When the visitor submits the form the iframe element receives a
  * "formidable:submitted" CustomEvent, bubbling, with { formId, success } as its detail. What the visitor typed and the
  * server's answer stay inside the iframe.
@@ -31,6 +34,10 @@
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     return;
+  }
+
+  if (!url.searchParams.has('includeJavascripts')) {
+    url.searchParams.set('includeJavascripts', 'true');
   }
 
   var minHeight = parseInt(script.getAttribute('data-min-height'), 10);

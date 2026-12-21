@@ -17,6 +17,8 @@ final class EmbedDocument {
     private static final String SCRIPT = "<script";
     private static final String SCRIPT_END = "</script>";
     private static final String IMPORT_MAP = "importmap";
+    private static final String STATIC_SCRIPT = "<script id=\"staticAssetJavascript";
+    private static final String DEFERRED_STATIC_SCRIPT = "<script defer id=\"staticAssetJavascript";
 
     private EmbedDocument() {
     }
@@ -41,7 +43,20 @@ final class EmbedDocument {
             return html;
         }
         int insertAt = head + HEAD.length();
-        return document.substring(0, insertAt) + importMapsFirst(leading) + document.substring(insertAt);
+        return document.substring(0, insertAt) + importMapsFirst(deferStaticScripts(leading))
+                + document.substring(insertAt);
+    }
+
+    /**
+     * Defers the scripts the form asked for. On a page Jahia writes them at the end of the body with their
+     * {@code defer}; on an {@code .ajax} render (with {@code includeJavascripts}) it writes them without it, and moved
+     * into the head they would run before the form exists. Deferred, they run once the document is parsed, in order.
+     *
+     * @param resources the scripts and styles Jahia wrote before the document
+     * @return the same resources, Jahia's script elements deferred
+     */
+    static String deferStaticScripts(String resources) {
+        return resources.replace(STATIC_SCRIPT, DEFERRED_STATIC_SCRIPT);
     }
 
     /**

@@ -105,6 +105,7 @@ public class DraftsFilter extends AbstractFilter {
                 .put("server", server)
                 .put("guest", DraftServlet.flag(form, "guestDrafts"))
                 .put("fields", new JSONArray(FormFields.draftable(form)))
+                .put("fileFields", new JSONArray(FormFields.files(form)))
                 .put("retentionDays", settings.retentionDays())
                 .put("lang", locale == null ? "en" : locale.getLanguage())
                 .put("messages", messages);

@@ -14,8 +14,8 @@
  * shows to copy and offers to e-mail; opening it restores the draft, and the fragment is then removed from the
  * address bar.
  *
- * Never saved, whatever the page holds: a field the server did not list (a password and a sensitive field are not),
- * a file, a password input. Values are written back the way the jExperience prefill writes them: the prototype's
+ * Never saved among the answers, whatever the page holds: a field the server did not list (a password and a sensitive
+ * field are not), a file, a password input. Values are written back the way the jExperience prefill writes them: the prototype's
  * value setter, then bubbling "input" and "change", then fmdb:logic-invalidate. The visitor starts again at step 1.
  * The drafts are deleted on formidable:submitted, and on a reset or "Start again".
  *
@@ -24,6 +24,12 @@
  * a shared browser a signed-in user never reads another's answers (two guests of one browser cannot be told apart).
  * Without the owner (the endpoint unreachable or off) nothing is restored from, or written to, the browser.
  * The guest token is replaced by the one each save returns: the server rotates it.
+ *
+ * Attachments: when the "load" answer says so (a signed-in visitor, a form with file fields), "Save and continue later"
+ * also keeps the files of the file fields the server listed. The answers are saved first, naming the fields whose files
+ * are still the ones restored (keepFiles); the files of the other fields are then sent one by one, as raw bytes. A file
+ * over the size limit, or past the count limit, is left out and the visitor is told to attach it again. On resume the
+ * files are fetched back and put into their (empty) inputs with a DataTransfer, as formidable-offline restores them.
  */
 (function () {
   "use strict";
@@ -187,8 +193,10 @@
     form.setAttribute("data-fmdbdr-ready", "1");
     var messages = config.messages || {};
     var allowed = config.fields || [];
+    var fileFields = config.fileFields || [];
     var store = config.browser ? storage() : null;
-    var state = {token: null, owner: null, signedIn: false, canSave: false, email: false, restoring: false, submitted: false, timer: 0};
+    var state = {token: null, owner: null, signedIn: false, canSave: false, email: false, restoring: false, submitted: false, timer: 0,
+      files: false, maxDraftFiles: 0, maxFileBytes: 0, restored: {}};
     var notice = null;
     var panel = null;
     var button = null;
@@ -270,6 +278,8 @@
     function forgetLocal() {
       window.clearTimeout(state.timer);
       state.token = null;
+      // the draft and its attachments are gone: nothing on the server matches the inputs any more
+      state.restored = {};
       try {
         if (store) {
           store.removeItem(KEY_PREFIX + config.formId);
@@ -302,6 +312,156 @@
         return Promise.resolve();
       }
       return call({op: "delete", token: state.signedIn ? undefined : readToken()}, keepalive).catch(function () {});
+    }
+
+    // ---- attachments -----------------------------------------------------------------------------------
+    function fileInput(name) {
+      return Array.prototype.slice.call(form.elements).filter(function (control) {
+        return control.name === name && (control.type || "").toLowerCase() === "file";
+      })[0] || null;
+    }
+
+    function signature(file) {
+      return file.name + "|" + file.size + "|" + file.type;
+    }
+
+    function filesOf(name) {
+      var input = fileInput(name);
+      return input && input.files ? Array.prototype.slice.call(input.files) : [];
+    }
+
+    // Which fields keep the files the server holds (untouched since the restore or the last save), which files to send.
+    function planFiles() {
+      var plan = {keep: [], send: [], left: 0};
+      if (!state.files) {
+        return plan;
+      }
+      var room = state.maxDraftFiles;
+      fileFields.forEach(function (name) {
+        var current = filesOf(name);
+        var held = state.restored[name];
+        if (held && held.length === current.length && current.every(function (file, i) { return signature(file) === held[i]; })) {
+          plan.keep.push(name);
+          room -= current.length;
+        }
+      });
+      fileFields.forEach(function (name) {
+        if (plan.keep.indexOf(name) > -1) {
+          return;
+        }
+        filesOf(name).forEach(function (file, position) {
+          if (file.size > state.maxFileBytes || room <= 0) {
+            plan.left++;
+          } else {
+            room--;
+            plan.send.push({field: name, position: position, file: file});
+          }
+        });
+      });
+      return plan;
+    }
+
+    function sendFile(item) {
+      return window.fetch(config.endpoint, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Requested-With": "XMLHttpRequest",
+          "X-Fmdbdr-Form": config.formId,
+          "X-Fmdbdr-Lang": config.lang || "",
+          "X-Fmdbdr-Field": item.field,
+          "X-Fmdbdr-Position": String(item.position),
+          "X-Fmdbdr-Name": encodeURIComponent(item.file.name || ""),
+          "X-Fmdbdr-Type": item.file.type || ""
+        },
+        body: item.file
+      }).then(function (response) { return response.ok; }).catch(function () { return false; });
+    }
+
+    // Sends the files one after the other; resolves with how many could not be kept. A field whose files all arrived
+    // counts as held, so the next save keeps them instead of sending them again.
+    function sendFiles(plan) {
+      var failed = {};
+      var sent = {};
+      var chain = Promise.resolve();
+      plan.send.forEach(function (item) {
+        chain = chain.then(function () {
+          return sendFile(item).then(function (ok) {
+            (ok ? sent : failed)[item.field] = true;
+            if (!ok) {
+              plan.left++;
+            }
+          });
+        });
+      });
+      return chain.then(function () {
+        fileFields.forEach(function (name) {
+          if (plan.keep.indexOf(name) > -1) {
+            return;
+          }
+          var all = filesOf(name);
+          if (!failed[name] && (sent[name] || all.length === 0) && plan.send.filter(function (i) { return i.field === name; }).length === all.length) {
+            state.restored[name] = all.map(signature);
+          } else {
+            delete state.restored[name];
+          }
+        });
+        return plan.left;
+      });
+    }
+
+    function fetchFile(entry) {
+      return window.fetch(config.endpoint, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest"},
+        body: JSON.stringify({op: "file", formId: config.formId, lang: config.lang, field: entry.field, position: entry.position})
+      }).then(function (response) {
+        return response.ok ? response.blob() : null;
+      }).then(function (blob) {
+        return blob ? new File([blob], entry.name || "file", {type: entry.type || ""}) : null;
+      }).catch(function () { return null; });
+    }
+
+    // Puts the draft's files back into their inputs, when the input is still empty; resolves with whether one was.
+    function restoreFiles(list) {
+      if (!state.files || !list || list.length === 0 || typeof window.DataTransfer !== "function") {
+        return Promise.resolve(false);
+      }
+      var wanted = list.filter(function (entry) {
+        var input = fileInput(entry.field);
+        return fileFields.indexOf(entry.field) > -1 && input && (!input.files || input.files.length === 0);
+      });
+      return Promise.all(wanted.map(fetchFile)).then(function (files) {
+        var byField = {};
+        wanted.forEach(function (entry, i) {
+          if (files[i]) {
+            (byField[entry.field] = byField[entry.field] || []).push({position: entry.position, file: files[i]});
+          }
+        });
+        var did = false;
+        state.restoring = true;
+        Object.keys(byField).forEach(function (name) {
+          var input = fileInput(name);
+          var items = byField[name].sort(function (a, b) { return a.position - b.position; });
+          try {
+            var transfer = new window.DataTransfer();
+            items.forEach(function (item) { transfer.items.add(item.file); });
+            input.files = transfer.files;
+            changed(input);
+            state.restored[name] = items.map(function (item) { return signature(item.file); });
+            did = true;
+          } catch (e) {
+            // this browser cannot set a file input: the visitor attaches the file again
+          }
+        });
+        state.restoring = false;
+        if (did) {
+          document.dispatchEvent(new Event("fmdb:logic-invalidate"));
+        }
+        return did;
+      });
     }
 
     // ---- restore ---------------------------------------------------------------------------------------
@@ -358,6 +518,9 @@
           state.signedIn = !!answer.signedIn;
           state.canSave = !!answer.canSave;
           state.email = !!answer.email;
+          state.files = !!answer.files && fileFields.length > 0;
+          state.maxDraftFiles = answer.maxDraftFiles || 0;
+          state.maxFileBytes = answer.maxFileBytes || 0;
           if (state.signedIn) {
             // a guest's secret is of no use to a signed-in visitor, and is not left for the next one
             try { if (store) { store.removeItem(TOKEN_PREFIX + config.formId); } } catch (e) { /* nothing to do */ }
@@ -386,6 +549,12 @@
           showNotice(format(candidates[0].source === "server" ? messages.restoredServer : messages.restoredBrowser,
             {date: when(candidates[0].at, config.lang)}));
         }
+        // the files live on the server only: put them back whichever copy of the answers was the newer
+        return restoreFiles(answer && answer.draft ? answer.draft.files : null).then(function (did) {
+          if (did && notice) {
+            notice.insertBefore(el("p", "fmdbdr-notice-text", messages.filesRestored), notice.lastChild);
+          }
+        });
       });
     }
 
@@ -407,10 +576,19 @@
 
     function save() {
       var values = collect(form, allowed);
+      var plan = state.signedIn ? planFiles() : {keep: [], send: [], left: 0};
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       say(messages.saving, false);
-      call({op: "save", values: values, token: state.signedIn ? undefined : readToken() || undefined}).then(function (result) {
+      call({op: "save", values: values, keepFiles: state.files ? plan.keep : undefined,
+        token: state.signedIn ? undefined : readToken() || undefined}).then(function (result) {
+        if (result.status === 200 && result.body.saved && state.signedIn) {
+          return (result.body.files ? sendFiles(plan) : Promise.resolve(plan.left)).then(function (left) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+            say(left > 0 ? format(messages.fileNotKept, {count: left}) : messages.savedUser, left > 0);
+          });
+        }
         button.disabled = false;
         button.removeAttribute("aria-busy");
         if (result.status === 200 && result.body.saved) {

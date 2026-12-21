@@ -31,12 +31,26 @@
 [fmdbdr:bucket] > jnt:content, jmix:hiddenType
  + * (fmdbdr:draft) = fmdbdr:draft
 
+// An attachment of a signed-in visitor's draft: one file of one file field, at its position in the field. Its node name
+// is a hash of the field and the position, built by the draft endpoint. data holds the bytes, served back only to the
+// draft's owner and always as application/octet-stream; fileName and mimeType are what the browser named it (cleaned),
+// used to put the file back into the form.
+[fmdbdr:draftFile] > jnt:content, jmix:hiddenType
+ - field (string) mandatory indexed=no
+ - position (long) mandatory indexed=no
+ - fileName (string) indexed=no
+ - mimeType (string) indexed=no
+ - size (long) indexed=no
+ - data (binary) mandatory indexed=no
+
 // A draft. Its node name is the key: the SHA-256 (hex) of the guest's resume token, or of the signed-in user and the
 // form (the key is rotated on every guest save). The token itself is never stored. formId stays indexed: the cap on the
 // drafts of a form counts them with a query on it. kind is user or guest; values is the JSON object of the answers
-// (declared fields only, never a password or a file); savedAt dates the last save and drives the retention.
+// (declared fields only, never a password); savedAt dates the last save and drives the retention. A signed-in
+// visitor's draft also holds the attachments as fmdbdr:draftFile children, removed with it.
 [fmdbdr:draft] > jnt:content, jmix:hiddenType
  - formId (string) mandatory
  - kind (string) mandatory indexed=no < 'user', 'guest'
  - values (string) indexed=no
  - savedAt (date) mandatory
+ + * (fmdbdr:draftFile)

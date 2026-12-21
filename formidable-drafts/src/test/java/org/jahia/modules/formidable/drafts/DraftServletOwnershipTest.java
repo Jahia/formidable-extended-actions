@@ -31,7 +31,7 @@ class DraftServletOwnershipTest {
     private static final String SITE = "site";
 
     /** Keeps drafts in a map and counts like the real store: the drafts saved at or after {@code notBefore}. */
-    private static final class FakeStore extends DraftStore {
+    static final class FakeStore extends DraftStore {
         final Map<String, Draft> drafts = new HashMap<>();
         final List<String> deleted = new ArrayList<>();
 
@@ -49,6 +49,32 @@ class DraftServletOwnershipTest {
         public boolean delete(String siteKey, String key) {
             deleted.add(key);
             return drafts.remove(key) != null;
+        }
+
+        final Map<String, Map<String, StoredFile>> files = new HashMap<>();
+
+        @Override
+        public List<StoredFile> files(String siteKey, String key) {
+            return new ArrayList<>(files.getOrDefault(key, Map.of()).values());
+        }
+
+        @Override
+        public void retainFiles(String siteKey, String key, Set<String> keptFields) {
+            files.getOrDefault(key, new HashMap<>()).values().removeIf(f -> !keptFields.contains(f.field()));
+        }
+
+        @Override
+        public FileOutcome saveFile(String siteKey, String key, StoredFile file, java.io.InputStream data, int maxFiles, long maxBytes) {
+            if (!drafts.containsKey(key)) {
+                return FileOutcome.NO_DRAFT;
+            }
+            Map<String, StoredFile> held = files.computeIfAbsent(key, k -> new HashMap<>());
+            String name = fileNodeName(file.field(), file.position());
+            if (!held.containsKey(name) && held.size() >= maxFiles) {
+                return FileOutcome.TOO_MANY;
+            }
+            held.put(name, file);
+            return FileOutcome.SAVED;
         }
 
         @Override

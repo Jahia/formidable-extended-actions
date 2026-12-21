@@ -4,6 +4,7 @@
   "icons": {
     "fmdbdr:draftsFolder": "archive",
     "fmdbdr:bucket": "folder",
-    "fmdbdr:draft": "save"
+    "fmdbdr:draft": "save",
+    "fmdbdr:draftFile": "paperclip"
   }
 }

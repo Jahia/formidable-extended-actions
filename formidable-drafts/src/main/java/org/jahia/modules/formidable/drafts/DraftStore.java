@@ -9,11 +9,17 @@ import org.osgi.service.component.annotations.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.jcr.Binary;
 import javax.jcr.InvalidItemStateException;
 import javax.jcr.RepositoryException;
 import javax.jcr.query.Query;
 import javax.jcr.query.QueryResult;
 import javax.jcr.NodeIterator;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -22,6 +28,7 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.regex.Pattern;
 
@@ -61,6 +68,13 @@ public class DraftStore {
     private static final String P_KIND = "kind";
     private static final String P_VALUES = "values";
     private static final String P_SAVED = "savedAt";
+    static final String TYPE_FILE = "fmdbdr:draftFile";
+    private static final String P_FIELD = "field";
+    private static final String P_POSITION = "position";
+    private static final String P_FILE_NAME = "fileName";
+    private static final String P_MIME = "mimeType";
+    private static final String P_SIZE = "size";
+    private static final String P_DATA = "data";
     private static final Pattern KEY = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern SITE_KEY = Pattern.compile("[A-Za-z0-9_-]{1,128}");
     /** Always three fractional digits: Instant.toString drops them when the millis are zero, which the query parser refuses. */
@@ -77,6 +91,41 @@ public class DraftStore {
      * @param savedAt the last save
      */
     public record Draft(String formId, String kind, JSONObject values, Instant savedAt) {
+    }
+
+    /**
+     * An attachment of a draft, without its bytes.
+     *
+     * @param field    the file field it was attached to
+     * @param position its rank in the field, from 0
+     * @param fileName the name the browser gave it, cleaned
+     * @param mimeType the media type the browser reported, checked
+     * @param size     its size in bytes
+     */
+    public record StoredFile(String field, int position, String fileName, String mimeType, long size) {
+    }
+
+    /** Where the bytes of an attachment are written: opened once the attachment is found, with its description. */
+    @FunctionalInterface
+    public interface FileSink {
+        /**
+         * @param file the attachment about to be written
+         * @return the stream to write its bytes to; the store closes it
+         * @throws IOException when it cannot be opened
+         */
+        OutputStream open(StoredFile file) throws IOException;
+    }
+
+    /** What {@link #saveFile} did. */
+    public enum FileOutcome {
+        /** The attachment is stored. */
+        SAVED,
+        /** There is no draft of that key to attach it to. */
+        NO_DRAFT,
+        /** The draft already holds the most attachments allowed. */
+        TOO_MANY,
+        /** The bytes went past the largest size allowed; nothing is stored. */
+        TOO_LARGE
     }
 
     /**
@@ -157,6 +206,219 @@ public class DraftStore {
             session.save();
             return true;
         });
+    }
+
+    /**
+     * @param siteKey the form's site
+     * @param key     the draft key
+     * @return the attachments of that draft, in field and position order; empty when there is no draft
+     * @throws RepositoryException when the repository cannot be read
+     */
+    public List<StoredFile> files(String siteKey, String key) throws RepositoryException {
+        checkNames(siteKey, key);
+        return JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null, session -> {
+            List<StoredFile> found = new ArrayList<>();
+            String path = pathOf(siteKey, key);
+            if (session.nodeExists(path)) {
+                for (JCRNodeWrapper child : session.getNode(path).getNodes()) {
+                    if (child.isNodeType(TYPE_FILE)) {
+                        found.add(describe(child));
+                    }
+                }
+            }
+            found.sort((a, b) -> a.field().equals(b.field()) ? Integer.compare(a.position(), b.position()) : a.field().compareTo(b.field()));
+            return found;
+        });
+    }
+
+    /**
+     * Deletes every attachment of the draft whose field is not in {@code keptFields}: the fields the visitor left as they
+     * were restored keep their files, the others are about to be sent again or were emptied.
+     *
+     * @param siteKey    the form's site
+     * @param key        the draft key
+     * @param keptFields the fields whose attachments stay
+     * @throws RepositoryException when the repository refuses the delete
+     */
+    public void retainFiles(String siteKey, String key, Set<String> keptFields) throws RepositoryException {
+        checkNames(siteKey, key);
+        JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null, session -> {
+            String path = pathOf(siteKey, key);
+            if (!session.nodeExists(path)) {
+                return null;
+            }
+            boolean changed = false;
+            for (JCRNodeWrapper child : session.getNode(path).getNodes()) {
+                if (child.isNodeType(TYPE_FILE) && !keptFields.contains(child.getProperty(P_FIELD).getString())) {
+                    child.remove();
+                    changed = true;
+                }
+            }
+            if (changed) {
+                session.save();
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Stores one attachment under the draft of that key, replacing the one at the same field and position. The bytes
+     * are read up to {@code maxBytes}: one more and nothing is stored.
+     *
+     * @param siteKey  the form's site
+     * @param key      the draft key
+     * @param file     the attachment's description (its size is measured, not taken from here)
+     * @param data     the bytes
+     * @param maxFiles the most attachments the draft may hold
+     * @param maxBytes the largest attachment allowed
+     * @return what was done
+     * @throws RepositoryException when the repository refuses the write
+     */
+    public FileOutcome saveFile(String siteKey, String key, StoredFile file, InputStream data, int maxFiles, long maxBytes)
+            throws RepositoryException {
+        checkNames(siteKey, key);
+        String name = fileNodeName(file.field(), file.position());
+        return JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null, session -> {
+            String path = pathOf(siteKey, key);
+            if (!session.nodeExists(path)) {
+                return FileOutcome.NO_DRAFT;
+            }
+            JCRNodeWrapper draft = session.getNode(path);
+            if (otherFiles(draft, name) >= maxFiles) {
+                return FileOutcome.TOO_MANY;
+            }
+            Binary binary = boundedBinary(session, data, maxBytes);
+            if (binary == null) {
+                return FileOutcome.TOO_LARGE;
+            }
+            try {
+                JCRNodeWrapper node = draft.hasNode(name) ? draft.getNode(name) : draft.addNode(name, TYPE_FILE);
+                node.setProperty(P_FIELD, file.field());
+                node.setProperty(P_POSITION, file.position());
+                node.setProperty(P_FILE_NAME, file.fileName());
+                node.setProperty(P_MIME, file.mimeType());
+                node.setProperty(P_SIZE, binary.getSize());
+                node.setProperty(P_DATA, binary);
+                session.save();
+                return FileOutcome.SAVED;
+            } finally {
+                binary.dispose();
+            }
+        });
+    }
+
+    /** @return how many attachments the draft holds besides the one named */
+    private static int otherFiles(JCRNodeWrapper draft, String name) throws RepositoryException {
+        int others = 0;
+        for (JCRNodeWrapper child : draft.getNodes()) {
+            if (child.isNodeType(TYPE_FILE) && !child.getName().equals(name)) {
+                others++;
+            }
+        }
+        return others;
+    }
+
+    /** @return the bytes as a binary, or null when they pass the limit (nothing past it is read) */
+    private static Binary boundedBinary(JCRSessionWrapper session, InputStream data, long maxBytes) throws RepositoryException {
+        Bounded bounded = new Bounded(data, maxBytes);
+        Binary binary;
+        try {
+            binary = session.getValueFactory().createBinary(bounded);
+        } catch (RepositoryException e) {
+            if (bounded.exceeded) {
+                return null;
+            }
+            throw e;
+        }
+        if (bounded.exceeded) {
+            binary.dispose();
+            return null;
+        }
+        return binary;
+    }
+
+    /**
+     * Writes the bytes of one attachment to the sink, inside the store's session (the bytes are never held in memory).
+     *
+     * @param siteKey  the form's site
+     * @param key      the draft key
+     * @param field    the file field
+     * @param position the rank in the field
+     * @param sink     where to write them, opened only when the attachment exists
+     * @return the attachment written, or empty when there is none
+     * @throws RepositoryException when the repository cannot be read
+     * @throws UncheckedIOException when the sink fails
+     */
+    public Optional<StoredFile> copyFile(String siteKey, String key, String field, int position, FileSink sink) throws RepositoryException {
+        checkNames(siteKey, key);
+        String name = fileNodeName(field, position);
+        return JCRTemplate.getInstance().doExecuteWithSystemSessionAsUser(null, LIVE, null, session -> {
+            String path = pathOf(siteKey, key);
+            if (!session.nodeExists(path) || !session.getNode(path).hasNode(name)) {
+                return Optional.<StoredFile>empty();
+            }
+            JCRNodeWrapper node = session.getNode(path).getNode(name);
+            StoredFile file = describe(node);
+            Binary binary = node.getProperty(P_DATA).getBinary();
+            try (InputStream in = binary.getStream(); OutputStream out = sink.open(file)) {
+                in.transferTo(out);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } finally {
+                binary.dispose();
+            }
+            return Optional.of(file);
+        });
+    }
+
+    /** The node name of an attachment: a digest of its field and position, never a name the visitor sent. */
+    static String fileNodeName(String field, int position) {
+        return "f" + DraftToken.sha256Hex("file:" + field + "/" + position).substring(0, 32);
+    }
+
+    private static StoredFile describe(JCRNodeWrapper node) throws RepositoryException {
+        return new StoredFile(node.getProperty(P_FIELD).getString(), (int) node.getProperty(P_POSITION).getLong(),
+                node.hasProperty(P_FILE_NAME) ? node.getProperty(P_FILE_NAME).getString() : "",
+                node.hasProperty(P_MIME) ? node.getProperty(P_MIME).getString() : "",
+                node.hasProperty(P_SIZE) ? node.getProperty(P_SIZE).getLong() : 0L);
+    }
+
+    /** Reads at most {@code max} bytes; one more sets {@code exceeded} and fails the read, so the repository stores nothing. */
+    static final class Bounded extends FilterInputStream {
+        private final long max;
+        private long count;
+        boolean exceeded;
+
+        Bounded(InputStream in, long max) {
+            super(in);
+            this.max = max;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) {
+                grow(1);
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int n = super.read(buffer, offset, length);
+            if (n > 0) {
+                grow(n);
+            }
+            return n;
+        }
+
+        private void grow(int n) throws IOException {
+            count += n;
+            if (count > max) {
+                exceeded = true;
+                throw new IOException("the attachment is larger than " + max + " bytes");
+            }
+        }
     }
 
     /**

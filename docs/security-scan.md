@@ -9,8 +9,13 @@ semgrep scan --metrics=off --config <jahia-security-scan>/tools/semgrep-harness/
 ```
 
 A release passes when the scan reports nothing beyond the findings below. A new finding is fixed, or read and added here
-with its reason, in the same pull request. Lines are those of the 0.1.0 release (rules at `jahia-security-scan`
+with its reason, in the same pull request. Lines are those of the 0.1.1 release (rules at `jahia-security-scan`
 `efb6c898e`); when code moves, update the line, not the verdict, unless the code around it changed.
+
+## 0.1.1: 40 findings, all false positives
+
+The 36 of 0.1.0 below, with their lines updated, and four new `jahia-sys-session-attacker-key` in `DraftStore`, the draft
+attachments of 0.1.1 (`files`, `retainFiles`, `saveFile`, `copyFile`): the same reasons as the other draft methods.
 
 ## 0.1.0: 36 findings, all false positives
 
@@ -40,8 +45,9 @@ path built from server-side or pattern-checked values after a check on the calle
 | sys-session-attacker-key | `formidable-cases/.../cases/JcrCaseRepository.java:113` | Site from the form node (`getResolveSite()` in the engine); the reference is built from a valid prefix, the year and a counted sequence, after the sign-in and group checks. |
 | sys-session-attacker-key | `JcrCaseRepository.java:172`, `:183`, `:215` | `ref` is pattern-checked twice, so no path traversal; type, step, group and approver are checked before any change. |
 | sys-session-attacker-key | `JcrCaseRepository.java:264` | Query values are the caller's own user name or group names (pattern-checked, quotes doubled), confined to the site folder. |
-| sys-session-attacker-key | `formidable-drafts/.../drafts/DraftStore.java:92`, `:124`, `:151` | Site from a form the caller's live session read; the key must be 64 hex characters (SHA-256 of a 256-bit secret, or of the user and form); ownership also requires the form to match. |
-| sys-session-attacker-key | `DraftStore.java:172` | The form id must be a UUID, quotes doubled, site pattern-checked. |
-| sys-session-attacker-key | `DraftStore.java:218` | Scheduled cleanup, no request input. |
+| sys-session-attacker-key | `formidable-drafts/.../drafts/DraftStore.java:141`, `:173`, `:200` | Site from a form the caller's live session read; the key must be 64 hex characters (SHA-256 of a 256-bit secret, or of the user and form); ownership also requires the form to match. |
+| sys-session-attacker-key | `DraftStore.java:219`, `:245`, `:281`, `:355` (0.1.1) | Attachments of a signed-in visitor's own draft: the same key and site checks; the child node name is a hash of a field the published form declares as a file field and a position of at most three digits, so nothing from the request reaches a path. The servlet calls them only for a signed-in caller who owns the draft of this form; the file is returned as a download, never rendered. |
+| sys-session-attacker-key | `DraftStore.java:434` | The form id must be a UUID, quotes doubled, site pattern-checked. |
+| sys-session-attacker-key | `DraftStore.java:480` | Scheduled cleanup, no request input. |
 | sys-session-attacker-key | `formidable-review/.../service/DefaultReviewService.java:96` | The `asSystem` wrapper; every call comes after `requireReviewer(site)` and a read of the same node in the caller's session; actions on approval run as guest. |
 | graphql-admin-no-permission | `formidable-salesforce/.../graphql/GqlSalesforceField.java:71`, same in `formidable-hubspot` (`GqlHubspotField`) and `formidable-efficy` (`GqlEfficyField`) | The rule matched the `isCreateable()` getter by its name. The type is only built by `objectFields`, which calls `requireEditor(contextPath)` (signed in, the user's own session, `jcr:modifyProperties` on the action, list or form) first; it holds CRM schema metadata, no credential. |
